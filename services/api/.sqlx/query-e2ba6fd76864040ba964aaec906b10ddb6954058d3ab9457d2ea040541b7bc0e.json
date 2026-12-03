@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE path AS (\n               SELECT m.*, 0 AS depth FROM messages m\n               WHERE m.id = $1 AND m.conversation_id = $2\n               UNION ALL\n               SELECT m.*, path.depth + 1 FROM messages m JOIN path ON m.id = path.parent_id\n           )\n           SELECT role AS \"role!\", search_text AS \"text!\", model_id, provider_state\n           FROM path WHERE deleted_at IS NULL AND search_text <> ''\n           ORDER BY depth DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "text!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "model_id",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "provider_state",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e2ba6fd76864040ba964aaec906b10ddb6954058d3ab9457d2ea040541b7bc0e"
+}

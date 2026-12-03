@@ -8,7 +8,13 @@ use axum::{
     http::{Request, Response, StatusCode},
 };
 use http_body_util::BodyExt;
-use server::{app, config::WebSettings, db, mail::Mailer, state::AppState};
+use server::{
+    app,
+    config::{AiConfig, WebSettings},
+    db,
+    mail::Mailer,
+    state::AppState,
+};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt;
 
@@ -18,7 +24,7 @@ fn app(pool: PgPool) -> Router {
         allowed_countries: ["BD".to_owned()].into(),
     };
     let mailer = Mailer::memory("Test", "http://localhost:8080");
-    let state = AppState::new(pool, settings, mailer).unwrap();
+    let state = AppState::new(pool, settings, mailer, &AiConfig::default(), "Test").unwrap();
     app::router(state, Duration::from_secs(5))
 }
 

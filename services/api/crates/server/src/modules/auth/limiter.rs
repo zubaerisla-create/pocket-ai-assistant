@@ -23,6 +23,7 @@ impl Rule {
     pub const REGISTER_IP: Self = Self::new("register-ip", 5, 60);
     pub const EMAIL_LINK: Self = Self::new("email-link", 3, 60);
     pub const EMAIL_LINK_IP: Self = Self::new("email-link-ip", 20, 60);
+    pub const SEND_MESSAGE: Self = Self::new("send-message", 20, 1);
     pub const PASSWORD_CHECK: Self = Self::new("password-check", 10, 15);
 
     const fn new(name: &'static str, max: u32, minutes: u32) -> Self {

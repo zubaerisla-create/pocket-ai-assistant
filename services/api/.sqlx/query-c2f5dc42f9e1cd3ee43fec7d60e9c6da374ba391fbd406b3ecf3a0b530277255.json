@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.daily_limit_micros AS user_day, l.monthly_limit_micros AS user_month,\n                      l.daily_request_limit AS requests,\n                      p.daily_limit_micros AS \"provider_day?\",\n                      p.monthly_limit_micros AS \"provider_month?\"\n               FROM users u JOIN plans l ON l.code = u.plan_code\n               CROSS JOIN ai_providers p WHERE u.id = $1 AND p.code = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_day",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "daily_limit_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_month",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "monthly_limit_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "requests",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "daily_request_limit"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "provider_day?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ai_providers",
+            "name": "daily_limit_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "provider_month?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ai_providers",
+            "name": "monthly_limit_micros"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c2f5dc42f9e1cd3ee43fec7d60e9c6da374ba391fbd406b3ecf3a0b530277255"
+}

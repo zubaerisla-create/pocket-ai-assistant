@@ -1,0 +1,75 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.daily_limit_micros AS day_limit, l.monthly_limit_micros AS month_limit,\n                      l.daily_request_limit AS request_limit,\n                      COALESCE(d.reserved_micros + d.spent_micros, 0) AS \"day!\",\n                      COALESCE(m.reserved_micros + m.spent_micros, 0) AS \"month!\",\n                      COALESCE(d.request_count, 0) AS \"requests!\"\n               FROM users u JOIN plans l ON l.code = u.plan_code\n               LEFT JOIN spend_periods d ON d.scope = 'user:' || u.id\n                    AND d.period_kind = 'day' AND d.period_start = $2\n               LEFT JOIN spend_periods m ON m.scope = 'user:' || u.id\n                    AND m.period_kind = 'month' AND m.period_start = $3\n               WHERE u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day_limit",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "daily_limit_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "month_limit",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "monthly_limit_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "request_limit",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "daily_request_limit"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "day!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "month!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "requests!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "13bb7f28a49d2c53a83b39949a43983e5ee88b3e6bec4618647c0634b74b1eee"
+}

@@ -39,7 +39,15 @@ async fn serve() -> anyhow::Result<()> {
     let pool = db::pool(&config)?;
     let mailer = Mailer::new(&config.mail, &config.app_name, &config.web.public_origin)?;
     mailer.check_in_background();
-    let state = AppState::new(pool.clone(), config.web, mailer)?;
+    let state = AppState::new(
+        pool.clone(),
+        config.web,
+        mailer,
+        &config.ai,
+        &config.app_name,
+    )?;
+    let generation = state.generation.clone();
+    let sweeper = tokio::spawn(generation.clone().sweep_forever());
     let router = app::router(state, config.request_timeout);
     let listener = TcpListener::bind(config.bind_addr)
         .await
@@ -47,6 +55,8 @@ async fn serve() -> anyhow::Result<()> {
 
     tracing::info!(addr = %config.bind_addr, "server started");
     shutdown::serve_until_signal(listener, router, config.shutdown_grace).await?;
+    sweeper.abort();
+    generation.shutdown().await;
     pool.close().await;
     tracing::info!("server stopped");
     Ok(())

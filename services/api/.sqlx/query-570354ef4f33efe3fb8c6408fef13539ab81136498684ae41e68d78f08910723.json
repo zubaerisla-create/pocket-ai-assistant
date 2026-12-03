@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversations SET active_leaf_id = $2, last_message_at = now(),\n                title = CASE WHEN title = '' THEN $3 ELSE title END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "570354ef4f33efe3fb8c6408fef13539ab81136498684ae41e68d78f08910723"
+}

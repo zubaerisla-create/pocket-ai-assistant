@@ -28,11 +28,11 @@ pub struct AuthService {
 }
 
 impl AuthService {
-    pub fn new(pool: PgPool, mailer: Mailer) -> Result<Self, ApiError> {
+    pub fn new(pool: PgPool, mailer: Mailer, limiter: Limiter) -> Result<Self, ApiError> {
         Ok(Self {
             pool,
             passwords: Passwords::new()?,
-            limiter: Limiter::default(),
+            limiter,
             mailer,
         })
     }

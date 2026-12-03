@@ -15,7 +15,7 @@ use tracing::Level;
 use crate::{
     error::ApiError,
     http::{health, middleware as own},
-    modules::{auth, users},
+    modules::{auth, catalog, conversations, generation, usage, users},
     state::AppState,
 };
 
@@ -25,6 +25,10 @@ pub fn router(state: AppState, request_timeout: Duration) -> Router {
     let api = Router::new()
         .merge(auth::handlers::routes())
         .merge(users::handlers::routes())
+        .merge(catalog::handlers::routes())
+        .merge(usage::handlers::routes())
+        .merge(conversations::handlers::routes())
+        .merge(generation::handlers::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::extract::same_origin,

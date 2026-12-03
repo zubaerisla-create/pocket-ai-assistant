@@ -3,7 +3,11 @@ use utoipa::OpenApi;
 use crate::{
     error::ErrorBody,
     http::health,
-    modules::{auth::handlers as auth, users::handlers as users},
+    modules::{
+        auth::handlers as auth, catalog::handlers as catalog,
+        conversations::handlers as conversations, generation::handlers as generation,
+        usage::handlers as usage, users::handlers as users,
+    },
 };
 
 #[derive(OpenApi)]
@@ -26,7 +30,17 @@ use crate::{
         auth::end_session,
         users::me,
         users::update,
-        users::remove
+        users::remove,
+        catalog::models,
+        usage::my_usage,
+        conversations::list,
+        conversations::create,
+        conversations::open,
+        conversations::messages,
+        generation::send,
+        generation::status,
+        generation::events,
+        generation::cancel
     ),
     components(schemas(ErrorBody))
 )]

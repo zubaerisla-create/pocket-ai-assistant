@@ -1,0 +1,460 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use ai::{ChatProvider, ChatRequest, Message, Role, Usage};
+use chrono::{DateTime, Utc};
+use sqlx::PgPool;
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+
+use super::{
+    live::{Live, LiveEvent},
+    runner::{self, Answer, Outcome, Times},
+};
+use crate::{
+    error::ApiError,
+    modules::{
+        catalog::{Catalog, Price, Route},
+        conversations::service as conversations,
+        usage::{Charge, Reservation, UsageService},
+    },
+};
+
+pub const MAX_MESSAGE_CHARS: usize = 16_000;
+const MAX_INPUT_TOKENS: usize = 32_000;
+const MAX_OUTPUT_TOKENS: i32 = 4096;
+const MAX_RUNNING_PER_USER: i64 = 2;
+const LEASE_SECONDS: f64 = 60.0;
+const KEEP_EVENTS: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+pub struct GenerationService {
+    pool: PgPool,
+    catalog: Catalog,
+    usage: UsageService,
+    system_prompt: Arc<str>,
+    pub(super) times: Times,
+    live: Arc<Mutex<HashMap<Uuid, Arc<Live>>>>,
+    tasks: TaskTracker,
+}
+
+pub struct Job {
+    pub generation_id: Uuid,
+    pub user_id: Uuid,
+    pub assistant_message_id: Uuid,
+    pub model_id: Uuid,
+    pub provider_code: String,
+    pub price: Price,
+    pub chat: Arc<dyn ChatProvider>,
+    pub request: ChatRequest,
+    pub input_estimate: u64,
+    pub started_at: DateTime<Utc>,
+}
+
+pub struct Send<'a> {
+    pub user_id: Uuid,
+    pub conversation_id: Uuid,
+    pub text: &'a str,
+    pub model_id: Uuid,
+    pub idempotency_key: &'a str,
+}
+
+pub struct Status {
+    pub id: Uuid,
+    pub status: String,
+    pub error_code: Option<String>,
+    pub text: String,
+    pub user_message_id: Option<Uuid>,
+    pub assistant_message_id: Option<Uuid>,
+}
+
+#[must_use]
+pub fn default_times() -> Times {
+    Times::default()
+}
+
+/// A safe guess: about twice the real number for English.
+fn estimate_tokens(text: &str) -> usize {
+    text.len().div_ceil(2) + 8
+}
+
+impl GenerationService {
+    #[must_use]
+    pub fn new(
+        pool: PgPool,
+        catalog: Catalog,
+        usage: UsageService,
+        brand: &str,
+        times: Times,
+    ) -> Self {
+        Self {
+            pool,
+            catalog,
+            usage,
+            system_prompt: format!(
+                "You are {brand}, a helpful personal assistant. Answer in the language the \
+                 person uses. Be clear and honest. Use Markdown when it helps."
+            )
+            .into(),
+            times,
+            live: Arc::default(),
+            tasks: TaskTracker::new(),
+        }
+    }
+
+    /// Returns the generation to follow. Sending twice starts only one.
+    pub async fn send(&self, send: Send<'_>) -> Result<Uuid, ApiError> {
+        if let Some(id) = self.by_key(send.user_id, send.idempotency_key).await? {
+            return Ok(id);
+        }
+        let now = Utc::now();
+        let route = self.catalog.route(send.user_id, send.model_id, now).await?;
+
+        let mut tx = self.pool.begin().await?;
+        let parent = conversations::lock(&mut tx, send.user_id, send.conversation_id).await?;
+        let path = match parent {
+            Some(leaf) => conversations::path_to(&mut tx, send.conversation_id, leaf).await?,
+            None => Vec::new(),
+        };
+        let (messages, input_estimate) = self.context(path, send.text, &route)?;
+        let max_output_tokens =
+            u32::try_from(route.max_output_tokens.min(MAX_OUTPUT_TOKENS)).unwrap_or(1);
+        let reserved = route.price.cost(&Usage {
+            input_tokens: input_estimate,
+            output_tokens: max_output_tokens.into(),
+            ..Usage::default()
+        });
+        // Locks the user's row, so the count below cannot race.
+        self.usage
+            .reserve(&mut tx, send.user_id, &route.provider_code, reserved, now)
+            .await?;
+        let running = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM generations
+               WHERE user_id = $1 AND status = 'running'"#,
+            send.user_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if running >= MAX_RUNNING_PER_USER {
+            return Err(ApiError::Busy);
+        }
+        let turn = conversations::add_turn(
+            &mut tx,
+            send.conversation_id,
+            parent,
+            send.text,
+            route.model_id,
+        )
+        .await?;
+        let inserted = sqlx::query_scalar!(
+            "INSERT INTO generations (user_id, conversation_id, user_message_id,
+                 assistant_message_id, model_id, idempotency_key, reserved_micros,
+                 started_at, lease_expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9))
+             RETURNING id",
+            send.user_id,
+            send.conversation_id,
+            turn.user_message_id,
+            turn.assistant_message_id,
+            route.model_id,
+            send.idempotency_key,
+            reserved,
+            now,
+            LEASE_SECONDS
+        )
+        .fetch_one(&mut *tx)
+        .await;
+        let generation_id = match inserted {
+            Ok(id) => id,
+            // Already running here, or the same request arrived twice at once.
+            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+                return Err(ApiError::Busy);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        tx.commit().await?;
+
+        self.start(
+            Job {
+                generation_id,
+                user_id: send.user_id,
+                assistant_message_id: turn.assistant_message_id,
+                model_id: route.model_id,
+                provider_code: route.provider_code,
+                price: route.price,
+                chat: route.chat,
+                request: ChatRequest {
+                    model: route.remote_id,
+                    system: self.system_prompt.to_string(),
+                    messages,
+                    max_output_tokens,
+                },
+                input_estimate,
+                started_at: now,
+            },
+            turn.user_message_id,
+        );
+        Ok(generation_id)
+    }
+
+    fn start(&self, job: Job, user_message_id: Uuid) {
+        let live = Arc::new(Live::new(LiveEvent::Started {
+            generation_id: job.generation_id,
+            user_message_id: Some(user_message_id),
+            assistant_message_id: Some(job.assistant_message_id),
+        }));
+        self.live_map().insert(job.generation_id, live.clone());
+        self.tasks.spawn(runner::run(self.clone(), job, live));
+    }
+
+    /// Keeps the newest messages that fit, starting with a question.
+    fn context(
+        &self,
+        path: Vec<conversations::PathMessage>,
+        text: &str,
+        route: &Route,
+    ) -> Result<(Vec<Message>, u64), ApiError> {
+        let window = usize::try_from(route.context_tokens - MAX_OUTPUT_TOKENS).unwrap_or(0);
+        let limit = window.min(MAX_INPUT_TOKENS);
+        let mut used = estimate_tokens(&self.system_prompt) + estimate_tokens(text);
+        if used > limit {
+            return Err(ApiError::MessageTooLong);
+        }
+        let mut messages = vec![Message {
+            role: Role::User,
+            text: text.to_owned(),
+            provider_state: None,
+        }];
+        for old in path.into_iter().rev() {
+            // Another model's private data means nothing to this one.
+            let state = old
+                .provider_state
+                .filter(|_| old.model_id == Some(route.model_id));
+            let state_size = state.as_ref().map_or(0, |state| state.to_string().len());
+            let size = estimate_tokens(&old.text) + state_size;
+            if used + size > limit {
+                break;
+            }
+            used += size;
+            messages.push(Message {
+                role: if old.role == "user" {
+                    Role::User
+                } else {
+                    Role::Assistant
+                },
+                text: old.text,
+                provider_state: state,
+            });
+        }
+        while messages.last().is_some_and(|m| m.role == Role::Assistant) {
+            messages.pop();
+        }
+        messages.reverse();
+        Ok((messages, used as u64))
+    }
+
+    async fn by_key(&self, user_id: Uuid, key: &str) -> Result<Option<Uuid>, ApiError> {
+        Ok(sqlx::query_scalar!(
+            "SELECT id FROM generations WHERE user_id = $1 AND idempotency_key = $2",
+            user_id,
+            key
+        )
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub async fn status(&self, user_id: Uuid, id: Uuid) -> Result<Status, ApiError> {
+        sqlx::query_as!(
+            Status,
+            r#"SELECT g.id, g.status, g.error_code, COALESCE(m.search_text, '') AS "text!",
+                      g.user_message_id, g.assistant_message_id
+               FROM generations g LEFT JOIN messages m ON m.id = g.assistant_message_id
+               WHERE g.id = $1 AND g.user_id = $2"#,
+            id,
+            user_id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(ApiError::NotFound)
+    }
+
+    /// Callers must check the owner first, with `status`.
+    #[must_use]
+    pub fn live(&self, id: Uuid) -> Option<Arc<Live>> {
+        self.live_map().get(&id).cloned()
+    }
+
+    pub async fn cancel(&self, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
+        self.status(user_id, id).await?;
+        if let Some(live) = self.live(id) {
+            live.cancel.cancel();
+        }
+        Ok(())
+    }
+
+    pub(super) async fn checkpoint(
+        &self,
+        job: &Job,
+        answer: &Answer,
+        text_changed: bool,
+    ) -> Result<(), ApiError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            "UPDATE generations SET lease_expires_at = now() + make_interval(secs => $2)
+             WHERE id = $1 AND status = 'running'",
+            job.generation_id,
+            LEASE_SECONDS
+        )
+        .execute(&mut *tx)
+        .await?;
+        if text_changed {
+            conversations::save_answer(
+                &mut tx,
+                job.assistant_message_id,
+                &answer.text,
+                "running",
+                None,
+            )
+            .await?;
+        }
+        Ok(tx.commit().await?)
+    }
+
+    pub(super) async fn finish(
+        &self,
+        job: &Job,
+        answer: &Answer,
+        outcome: Outcome,
+    ) -> Result<(), ApiError> {
+        let mut tx = self.pool.begin().await?;
+        let reserved = sqlx::query_scalar!(
+            "UPDATE generations SET status = $2, error_code = $3, finished_at = now()
+             WHERE id = $1 AND status = 'running' RETURNING reserved_micros",
+            job.generation_id,
+            outcome.status(),
+            outcome.error_code()
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        // None: the sweeper already closed it.
+        let Some(reserved_micros) = reserved else {
+            return Ok(());
+        };
+        conversations::save_answer(
+            &mut tx,
+            job.assistant_message_id,
+            &answer.text,
+            outcome.status(),
+            answer.provider_state.as_ref(),
+        )
+        .await?;
+        let usage = answer.usage.unwrap_or_else(|| estimated(job, answer));
+        let charge = Charge {
+            cost_micros: job.price.cost(&usage),
+            is_estimated: answer.usage.is_none(),
+            usage,
+        };
+        let held = Reservation {
+            user_id: job.user_id,
+            provider_code: &job.provider_code,
+            model_id: job.model_id,
+            generation_id: job.generation_id,
+            reserved_micros,
+            started_at: job.started_at,
+        };
+        self.usage.settle(&mut tx, &held, &charge).await?;
+        Ok(tx.commit().await?)
+    }
+
+    /// Closes answers whose server died. Charges the whole reservation, since
+    /// the real cost is unknown.
+    pub async fn sweep(&self) -> Result<u64, ApiError> {
+        let mut tx = self.pool.begin().await?;
+        let dead = sqlx::query!(
+            "UPDATE generations g SET status = 'interrupted', error_code = 'interrupted',
+                    finished_at = now()
+             FROM ai_models m
+             WHERE m.id = g.model_id AND g.status = 'running' AND g.lease_expires_at < now()
+             RETURNING g.id, g.user_id, g.model_id, g.assistant_message_id,
+                       g.reserved_micros, g.started_at, m.provider_code"
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let count = dead.len() as u64;
+        for row in dead {
+            if let Some(id) = row.assistant_message_id {
+                conversations::mark_interrupted(&mut tx, id).await?;
+            }
+            let held = Reservation {
+                user_id: row.user_id,
+                provider_code: &row.provider_code,
+                model_id: row.model_id,
+                generation_id: row.id,
+                reserved_micros: row.reserved_micros,
+                started_at: row.started_at,
+            };
+            let charge = Charge {
+                usage: Usage::default(),
+                cost_micros: row.reserved_micros,
+                is_estimated: true,
+            };
+            self.usage.settle(&mut tx, &held, &charge).await?;
+        }
+        tx.commit().await?;
+        Ok(count)
+    }
+
+    pub async fn sweep_forever(self) {
+        let mut tick = tokio::time::interval(Duration::from_secs(15));
+        loop {
+            tick.tick().await;
+            match self.sweep().await {
+                Ok(0) => {}
+                Ok(count) => tracing::warn!(count, "closed answers of a dead server"),
+                Err(error) => tracing::error!(%error, "sweep failed"),
+            }
+        }
+    }
+
+    /// Stops every answer, keeps its text, and waits a little.
+    pub async fn shutdown(&self) {
+        let running: Vec<Arc<Live>> = self.live_map().values().cloned().collect();
+        for live in running {
+            live.stop_for_shutdown();
+        }
+        self.tasks.close();
+        if tokio::time::timeout(Duration::from_secs(5), self.tasks.wait())
+            .await
+            .is_err()
+        {
+            tracing::warn!("some answers were not saved in time");
+        }
+    }
+
+    pub(super) fn forget_later(&self, id: Uuid) {
+        let service = self.clone();
+        // Not tracked: shutdown must not wait for it.
+        tokio::spawn(async move {
+            tokio::time::sleep(KEEP_EVENTS).await;
+            service.live_map().remove(&id);
+        });
+    }
+
+    fn live_map(&self) -> MutexGuard<'_, HashMap<Uuid, Arc<Live>>> {
+        self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn estimated(job: &Job, answer: &Answer) -> Usage {
+    if !answer.may_cost {
+        return Usage::default();
+    }
+    Usage {
+        input_tokens: job.input_estimate,
+        output_tokens: estimate_tokens(&answer.text) as u64,
+        ..Usage::default()
+    }
+}

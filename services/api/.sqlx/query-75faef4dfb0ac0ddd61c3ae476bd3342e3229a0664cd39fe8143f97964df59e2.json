@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO spend_periods AS s\n                     (scope, period_kind, period_start, reserved_micros, request_count)\n                 SELECT $1, $2, $3, $4, 1\n                 WHERE ($5::bigint IS NULL OR $4 <= $5) AND ($6::int IS NULL OR 1 <= $6)\n                 ON CONFLICT (scope, period_kind, period_start) DO UPDATE\n                 SET reserved_micros = s.reserved_micros + $4,\n                     request_count = s.request_count + 1\n                 WHERE ($5::bigint IS NULL OR s.reserved_micros + s.spent_micros + $4 <= $5)\n                   AND ($6::int IS NULL OR s.request_count + 1 <= $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Date",
+        "Int8",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "75faef4dfb0ac0ddd61c3ae476bd3342e3229a0664cd39fe8143f97964df59e2"
+}
