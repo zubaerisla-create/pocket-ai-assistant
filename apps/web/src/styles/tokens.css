@@ -1,0 +1,59 @@
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #faf9f7;
+  --surface: #ffffff;
+  --sidebar: #f3f1ed;
+  --text: #1f1d1a;
+  --text-muted: #66615a;
+  --border: #e4e0d9;
+  --accent: #0f5f59;
+  --on-accent: #ffffff;
+  --danger: #b3261e;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171614;
+  --surface: #211f1d;
+  --sidebar: #1c1a18;
+  --text: #ece9e4;
+  --text-muted: #a8a29a;
+  --border: #34312d;
+  --accent: #6bbfb5;
+  --on-accent: #10211f;
+  --danger: #f2867e;
+}
+
+/* Same values as dark, used when the person has not chosen a theme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #171614;
+    --surface: #211f1d;
+    --sidebar: #1c1a18;
+    --text: #ece9e4;
+    --text-muted: #a8a29a;
+    --border: #34312d;
+    --accent: #6bbfb5;
+    --on-accent: #10211f;
+    --danger: #f2867e;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sidebar: var(--sidebar);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --font-sans: ui-sans-serif, system-ui, "Noto Sans Bengali", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius-control: 6px;
+  --radius-menu: 10px;
+  --radius-composer: 16px;
+}

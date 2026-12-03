@@ -1,0 +1,10 @@
+{
+  "name": "assistant-platform",
+  "private": true,
+  "packageManager": "pnpm@12.2.1",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "check": "pnpm -r lint && pnpm -r typecheck && pnpm -r test"
+  }
+}

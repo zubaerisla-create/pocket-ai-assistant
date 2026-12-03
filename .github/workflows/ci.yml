@@ -1,0 +1,28 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/setup.sh && docker compose up -d --wait db
+      - run: ./scripts/test-api.sh
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --global pnpm@12.2.1
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - run: pnpm install --frozen-lockfile
+      - run: ./scripts/generate-api-client.sh && git diff --exit-code packages/api-client
+      - run: pnpm check
+      - run: pnpm --filter web build
+  stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/setup.sh && docker compose up -d --build --wait
+      - run: curl --fail http://localhost:8080/health/ready
