@@ -106,6 +106,11 @@ pub async fn register(
         state.settings.allowed_countries.contains(&country),
         "We are not available in this country yet.",
     );
+    check.require(
+        "email",
+        state.settings.may_sign_up(&email),
+        "Sign-up is by invitation only right now.",
+    );
     check.require("is_adult", body.is_adult, "You must be 18 or older.");
     check.finish()?;
     state

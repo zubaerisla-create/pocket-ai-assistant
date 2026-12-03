@@ -1,0 +1,21 @@
+# Used on the VPS on top of compose.yaml. Images are built by GitHub.
+services:
+  db:
+    ports: !reset []
+    mem_limit: 512m
+  migrate:
+    image: pocket-api:${IMAGE_TAG:?set by deploy.sh}
+    build: !reset null
+    pull_policy: never
+  api:
+    image: pocket-api:${IMAGE_TAG}
+    mem_limit: 384m
+  web:
+    image: pocket-web:${IMAGE_TAG}
+    build: !reset null
+    pull_policy: never
+    mem_limit: 384m
+  nginx:
+    mem_limit: 64m
+  mailpit:
+    profiles: [local]

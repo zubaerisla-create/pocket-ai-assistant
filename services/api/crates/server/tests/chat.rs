@@ -40,6 +40,7 @@ impl Site {
         let settings = WebSettings {
             public_origin: ORIGIN.into(),
             allowed_countries: ["BD".to_owned()].into(),
+            invited_emails: [].into(),
         };
         let ai = AiConfig {
             fake: true,
