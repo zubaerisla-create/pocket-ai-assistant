@@ -76,11 +76,22 @@ impl WebSettings {
 }
 
 #[derive(Debug)]
+pub enum MailConfig {
+    Gmail {
+        address: String,
+        app_password: SecretString,
+    },
+    Smtp {
+        url: SecretString,
+        from: String,
+    },
+}
+
+#[derive(Debug)]
 pub struct Config {
     pub web: WebSettings,
     pub app_name: String,
-    pub smtp_url: SecretString,
-    pub mail_from: String,
+    pub mail: MailConfig,
     pub bind_addr: SocketAddr,
     pub database_url: SecretString,
     pub database_max_connections: u32,
@@ -104,10 +115,7 @@ impl Config {
                 allowed_countries: countries(get("ALLOWED_COUNTRIES"))?,
             },
             app_name: get("APP_NAME").unwrap_or_else(|| "Pocket".to_owned()),
-            smtp_url: get("SMTP_URL")
-                .map(SecretString::from)
-                .ok_or(ConfigError::Missing("SMTP_URL"))?,
-            mail_from: get("MAIL_FROM").ok_or(ConfigError::Missing("MAIL_FROM"))?,
+            mail: mail(&get)?,
             bind_addr: parse(
                 "BIND_ADDR",
                 get("BIND_ADDR"),
@@ -140,6 +148,25 @@ fn parse<T: FromStr>(
     value.map_or(Ok(default), |value| {
         value.parse().map_err(|_| ConfigError::Invalid(name))
     })
+}
+
+/// Gmail is used when its two settings are present.
+fn mail(get: &impl Fn(&str) -> Option<String>) -> Result<MailConfig, ConfigError> {
+    match (get("MAIL_NAME"), get("APP_PASSWORD")) {
+        (Some(address), Some(password)) => Ok(MailConfig::Gmail {
+            address,
+            // Google shows app passwords with spaces that are not part of them.
+            app_password: password.split_whitespace().collect::<String>().into(),
+        }),
+        (Some(_), None) => Err(ConfigError::Missing("APP_PASSWORD")),
+        (None, Some(_)) => Err(ConfigError::Missing("MAIL_NAME")),
+        (None, None) => Ok(MailConfig::Smtp {
+            url: get("SMTP_URL")
+                .map(SecretString::from)
+                .ok_or(ConfigError::Missing("SMTP_URL"))?,
+            from: get("MAIL_FROM").ok_or(ConfigError::Missing("MAIL_FROM"))?,
+        }),
+    }
 }
 
 fn origin(value: Option<String>) -> Result<String, ConfigError> {
@@ -188,6 +215,8 @@ fn seconds(
 
 #[cfg(test)]
 mod tests {
+    use secrecy::ExposeSecret;
+
     use super::*;
 
     const REQUIRED: [(&str, &str); 3] = [
@@ -228,6 +257,22 @@ mod tests {
         ] {
             assert!(cookie.contains(part), "{part}");
         }
+    }
+
+    #[test]
+    fn gmail_needs_both_settings_and_stays_hidden() {
+        let db = ("DATABASE_URL", "postgres://x");
+        let name = ("MAIL_NAME", "a@gmail.com");
+        let password = ("APP_PASSWORD", "aaaa bbbb cccc dddd");
+        assert!(load(&[db, name]).is_err());
+        assert!(load(&[db, password]).is_err());
+
+        let config = load(&[db, name, password]).unwrap();
+        assert!(!format!("{config:?}").contains("bbbb"));
+        let MailConfig::Gmail { app_password, .. } = config.mail else {
+            panic!("expected Gmail");
+        };
+        assert_eq!(app_password.expose_secret(), "aaaabbbbccccdddd");
     }
 
     #[test]

@@ -1,8 +1,15 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context;
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox};
-use secrecy::{ExposeSecret, SecretString};
+use lettre::{
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox,
+    transport::smtp::authentication::Credentials,
+};
+use secrecy::ExposeSecret;
+
+use crate::config::MailConfig;
+
+type Transport = AsyncSmtpTransport<Tokio1Executor>;
 
 #[derive(Clone)]
 pub struct Mailer {
@@ -14,7 +21,7 @@ pub struct Mailer {
 #[derive(Clone)]
 enum Delivery {
     Smtp {
-        transport: AsyncSmtpTransport<Tokio1Executor>,
+        transport: Transport,
         from: Mailbox,
     },
     /// Keeps messages so tests can read them.
@@ -28,22 +35,49 @@ pub struct SentMail {
 }
 
 impl Mailer {
-    pub fn smtp(
-        url: &SecretString,
-        from: &str,
-        brand: &str,
-        public_origin: &str,
-    ) -> anyhow::Result<Self> {
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::from_url(url.expose_secret())
-            // The original error could repeat the password.
-            .map_err(|_| anyhow::anyhow!("SMTP_URL is not valid"))?
-            .build();
-        let from = from.parse().context("MAIL_FROM is not valid")?;
+    pub fn new(config: &MailConfig, brand: &str, public_origin: &str) -> anyhow::Result<Self> {
+        let (builder, from) = match config {
+            MailConfig::Gmail {
+                address,
+                app_password,
+            } => {
+                let login =
+                    Credentials::new(address.clone(), app_password.expose_secret().to_owned());
+                let address = address
+                    .parse()
+                    .context("MAIL_NAME is not an email address")?;
+                (
+                    Transport::relay("smtp.gmail.com")?.credentials(login),
+                    Mailbox::new(Some(brand.to_owned()), address),
+                )
+            }
+            MailConfig::Smtp { url, from } => (
+                Transport::from_url(url.expose_secret())
+                    // The original error could repeat the password.
+                    .map_err(|_| anyhow::anyhow!("SMTP_URL is not valid"))?,
+                from.parse().context("MAIL_FROM is not valid")?,
+            ),
+        };
+        let transport = builder.build();
         Ok(Self::with(
             Delivery::Smtp { transport, from },
             brand,
             public_origin,
         ))
+    }
+
+    /// Logs whether the mail server accepts us. Sends nothing.
+    pub fn check_in_background(&self) {
+        if let Delivery::Smtp { transport, .. } = &self.delivery {
+            let transport = transport.clone();
+            tokio::spawn(async move {
+                match transport.test_connection().await {
+                    Ok(true) => tracing::info!("mail server is ready"),
+                    Ok(false) => tracing::error!("mail server did not answer correctly"),
+                    Err(error) => tracing::error!(%error, "mail server refused us"),
+                }
+            });
+        }
     }
 
     #[must_use]

@@ -2,6 +2,11 @@
 # Signs up, confirms the email, logs in and out on the running local site.
 set -euo pipefail
 U=${1:-http://localhost:8080}; MAIL=${2:-http://localhost:8026}
+# With real email on, this test would mail strangers.
+cd "$(dirname "$0")/.."
+if grep -qE '^APP_PASSWORD=.' .env || ! grep -qE '^SMTP_URL=smtp://mailpit' .env; then
+  echo "Real email is on, so this test will not run."; exit 1
+fi
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 EMAIL="smoke-$(openssl rand -hex 6)@example.com"; PASS=$(openssl rand -hex 12); CSRF=none
 expect() { [[ "$2" == "$3" ]] && echo "ok    $1" || { echo "FAIL  $1: got $2, wanted $3"; exit 1; }; }

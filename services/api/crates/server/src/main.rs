@@ -37,12 +37,8 @@ async fn serve() -> anyhow::Result<()> {
     telemetry::init(config.log_format)?;
 
     let pool = db::pool(&config)?;
-    let mailer = Mailer::smtp(
-        &config.smtp_url,
-        &config.mail_from,
-        &config.app_name,
-        &config.web.public_origin,
-    )?;
+    let mailer = Mailer::new(&config.mail, &config.app_name, &config.web.public_origin)?;
+    mailer.check_in_background();
     let state = AppState::new(pool.clone(), config.web, mailer)?;
     let router = app::router(state, config.request_timeout);
     let listener = TcpListener::bind(config.bind_addr)

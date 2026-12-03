@@ -5,6 +5,8 @@ x-api-env: &api-env
   APP_NAME: ${APP_NAME:-Pocket}
   PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
   ALLOWED_COUNTRIES: ${ALLOWED_COUNTRIES:-BD}
+  MAIL_NAME: ${MAIL_NAME:-}
+  APP_PASSWORD: ${APP_PASSWORD:-}
   SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
   MAIL_FROM: ${MAIL_FROM:-Pocket <no-reply@localhost.test>}
 
@@ -62,7 +64,7 @@ services:
   # Fake inbox: catches all email on this computer.
   mailpit:
     image: axllent/mailpit:v1.27
-    ports: ["127.0.0.1:${MAILPIT_PORT:-8026}:8025"]
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8026}:8025", "127.0.0.1:1026:1025"]
     restart: unless-stopped
 
   web:
