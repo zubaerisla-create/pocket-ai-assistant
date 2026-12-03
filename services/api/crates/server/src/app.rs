@@ -15,13 +15,22 @@ use tracing::Level;
 use crate::{
     error::ApiError,
     http::{health, middleware as own},
+    modules::{auth, users},
     state::AppState,
 };
 
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 pub fn router(state: AppState, request_timeout: Duration) -> Router {
+    let api = Router::new()
+        .merge(auth::handlers::routes())
+        .merge(users::handlers::routes())
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::extract::same_origin,
+        ));
     let routes = Router::new()
+        .nest("/api/v1", api)
         .route("/health/live", get(health::live))
         .route("/health/ready", get(health::ready))
         .with_state(state);

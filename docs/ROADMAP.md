@@ -5,8 +5,8 @@ Every phase ends with passing tests, updated docs and your approval. Times are r
 | Phase | Result you can check | Guess |
 |---|---|---|
 | 0 Architecture | Approved 3 Dec 2026, with changes | done |
-| 1 Foundation (approved) | One command starts everything; health checks green; CI runs; design tokens exist | 1 wk |
-| 2 Accounts | Register, verify, log in, reset, log out; other users' data blocked | 2 wk |
+| 1 Foundation (done 3 Dec 2026) | One command starts everything; health checks green; CI runs; design tokens exist | 1 wk |
+| 2 Accounts (done 3 Dec 2026, see gaps below) | Register, verify, log in, reset, log out; other users' data blocked | 2 wk |
 | 3 AI chat | Gemini test first; then **limits, quotas, kill switches and tests before any real call**; then streaming, stop, reconnect, saving | 3 wk |
 | 4 Premium interface | Full responsive design, both themes, accessibility | 2–3 wk |
 | 5 History | Search, rename, archive, delete, edit, regenerate, branches | 2 wk |
@@ -36,3 +36,9 @@ Every phase ends with passing tests, updated docs and your approval. Times are r
 | Scope too large | High | High | Strict phases; Phase 5.5 is the first real product |
 | Rust slows feature work | Medium | Medium | Two crates only, plain patterns, no clever macros |
 | Privacy law (GDPR and others) | High | High | Deletion built in; export and privacy policy before public launch |
+
+## Phase 2 gaps to close before the beta
+- Passwords are not yet checked against a leaked-password list.
+- Deleted accounts lose their personal details at once, but the empty row stays. The 30-day cleanup job is not built.
+- Mobile tokens are designed, not built. They come with the mobile app.
+- There is no admin tool yet.

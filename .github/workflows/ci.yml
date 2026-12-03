@@ -6,15 +6,15 @@ jobs:
   api:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: ./scripts/setup.sh && docker compose up -d --wait db
       - run: ./scripts/test-api.sh
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: npm install --global pnpm@12.2.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/generate-api-client.sh && git diff --exit-code packages/api-client
@@ -23,6 +23,6 @@ jobs:
   stack:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: ./scripts/setup.sh && docker compose up -d --build --wait
-      - run: curl --fail http://localhost:8080/health/ready
+      - run: ./scripts/smoke-test.sh

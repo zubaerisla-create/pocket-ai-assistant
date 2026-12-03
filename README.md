@@ -2,7 +2,7 @@
 
 A personal AI assistant: one account and one history on web, mobile and a future device.
 
-**Status: Phase 1.** The foundation runs. Accounts and chat are not built yet.
+**Status: Phase 2.** Accounts and login work. Chat is not built yet.
 
 ```bash
 ./scripts/setup.sh

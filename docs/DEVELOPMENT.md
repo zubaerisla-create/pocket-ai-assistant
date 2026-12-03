@@ -13,16 +13,22 @@ Docker with Compose and Buildx, Rust (the right version installs itself), Node 2
 | Install web packages | `nvm use && pnpm install` |
 | Backend checks | `docker compose up -d --wait db && ./scripts/test-api.sh` |
 | Web checks | `pnpm check` |
+| Test sign-up and login on the running site | `./scripts/smoke-test.sh` |
+| After changing SQL or migrations | `./scripts/prepare-queries.sh` (needs `sqlx-cli` 0.9) |
 | Update API types | `./scripts/generate-api-client.sh` |
 
 `docker compose down -v` deletes the local database. This cannot be undone.
 
+## Email
+Local email goes to a fake inbox: http://localhost:8026. To send real email, put your own `SMTP_URL` in `.env` (see `.env.example`).
+
 ## Fast web editing
-Run the API on your computer, then start the web app:
+Run the API on your computer, then start the web app. Form actions need the site on port 8080, so use this only for layout work:
 
 ```bash
 set -a; source .env; set +a
 export DATABASE_URL="postgres://app:$DB_APP_PASSWORD@127.0.0.1:$DB_PORT/$DB_NAME"
+export SMTP_URL=smtp://127.0.0.1:1025 SQLX_OFFLINE=true
 (cd services/api && cargo run --bin server -- serve) &
 pnpm dev
 ```

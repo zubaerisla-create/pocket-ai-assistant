@@ -1,5 +1,13 @@
 name: assistant
 
+x-api-env: &api-env
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+  APP_NAME: ${APP_NAME:-Pocket}
+  PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+  ALLOWED_COUNTRIES: ${ALLOWED_COUNTRIES:-BD}
+  SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+  MAIL_FROM: ${MAIL_FROM:-Pocket <no-reply@localhost.test>}
+
 services:
   db:
     image: postgres:18-alpine
@@ -26,8 +34,8 @@ services:
       dockerfile: infrastructure/docker/api.Dockerfile
     command: ["migrate"]
     environment:
+      <<: *api-env
       DATABASE_URL: postgres://owner:${DB_OWNER_PASSWORD}@db:5432/${DB_NAME}
-      LOG_FORMAT: ${LOG_FORMAT:-json}
     depends_on:
       db: { condition: service_healthy }
 
@@ -36,10 +44,10 @@ services:
     # Built by the migrate service.
     pull_policy: never
     environment:
+      <<: *api-env
       BIND_ADDR: 0.0.0.0:8000
       DATABASE_URL: postgres://app:${DB_APP_PASSWORD}@db:5432/${DB_NAME}
       DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-10}
-      LOG_FORMAT: ${LOG_FORMAT:-json}
       RUST_LOG: ${RUST_LOG:-info,sqlx=warn}
       REQUEST_TIMEOUT_SECONDS: ${REQUEST_TIMEOUT_SECONDS:-15}
       SHUTDOWN_GRACE_SECONDS: ${SHUTDOWN_GRACE_SECONDS:-30}
@@ -49,6 +57,12 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # Fake inbox: catches all email on this computer.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8026}:8025"]
     restart: unless-stopped
 
   web:
@@ -62,7 +76,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 5s
       timeout: 5s
       retries: 12
