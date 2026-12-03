@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE generations SET status = $2, error_code = $3, finished_at = now()\n             WHERE id = $1 AND status = 'running' RETURNING reserved_micros",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reserved_micros",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "generations",
+            "name": "reserved_micros"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "54c4c2093f040c64d855f615b9d2b213ef4cb117b2d762be7c82d46b0e9d30ae"
+}

@@ -1,0 +1,572 @@
+#![allow(clippy::unwrap_used)] // Test code: a failed unwrap is a failed test.
+
+use std::{sync::Arc, time::Duration};
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, Response, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use server::{
+    app,
+    config::{AiConfig, Budget, WebSettings},
+    db,
+    mail::Mailer,
+    modules::{auth::token, usage::UsageService},
+    state::AppState,
+};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const ORIGIN: &str = "http://localhost:8080";
+
+struct Site {
+    app: Router,
+    state: AppState,
+    pool: PgPool,
+}
+
+#[derive(Clone)]
+struct User {
+    id: Uuid,
+    token: String,
+}
+
+impl Site {
+    fn new(pool: PgPool) -> Self {
+        let settings = WebSettings {
+            public_origin: ORIGIN.into(),
+            allowed_countries: ["BD".to_owned()].into(),
+        };
+        let ai = AiConfig {
+            fake: true,
+            ..AiConfig::default()
+        };
+        let mailer = Mailer::memory("Test", ORIGIN);
+        let state = AppState::new(pool.clone(), settings, mailer, &ai, "Test").unwrap();
+        let app = app::router(state.clone(), Duration::from_secs(20));
+        Self { app, state, pool }
+    }
+
+    async fn user(&self, email: &str) -> User {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO users (email, password_hash, display_name, country, email_verified_at)
+             VALUES ($1::text::citext, 'x', 'T', 'BD', now()) RETURNING id",
+        )
+        .bind(email)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        let token = format!("token-{email}");
+        sqlx::query(
+            "INSERT INTO sessions (user_id, token_hash, idle_expires_at, expires_at)
+             VALUES ($1, $2, now() + interval '1 day', now() + interval '1 day')",
+        )
+        .bind(id)
+        .bind(token::hash(&token))
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        User { id, token }
+    }
+
+    async fn raw(
+        &self,
+        user: &User,
+        method: &str,
+        path: &str,
+        key: &str,
+        body: Value,
+    ) -> Response<Body> {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"))
+            .header("content-type", "application/json")
+            .header("origin", ORIGIN)
+            .header("cookie", format!("session={}", user.token))
+            .header("x-csrf-token", token::csrf_for(&user.token))
+            .header("idempotency-key", key)
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        self.app.clone().oneshot(request).await.unwrap()
+    }
+
+    async fn json(
+        &self,
+        user: &User,
+        method: &str,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let response = self.raw(user, method, path, "", body).await;
+        (response.status(), parse(&read(response).await))
+    }
+
+    async fn chat(&self, user: &User) -> String {
+        let (status, body) = self.json(user, "POST", "/conversations", Value::Null).await;
+        assert_eq!(status, StatusCode::CREATED);
+        body["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn model(&self, remote_id: &str) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM ai_models WHERE remote_id = $1")
+            .bind(remote_id)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    async fn send(&self, user: &User, chat: &str, text: &str, key: &str) -> Response<Body> {
+        let body = json!({"text": text, "model_id": self.model("fake").await});
+        self.raw(
+            user,
+            "POST",
+            &format!("/conversations/{chat}/messages"),
+            key,
+            body,
+        )
+        .await
+    }
+
+    async fn messages(&self, user: &User, chat: &str) -> Vec<Value> {
+        let path = format!("/conversations/{chat}/messages");
+        let (_, body) = self.json(user, "GET", &path, Value::Null).await;
+        body["items"].as_array().unwrap().clone()
+    }
+
+    async fn running(&self) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM generations WHERE status = 'running'")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    async fn wait_for_status(&self, user: &User, id: Uuid, wanted: &str) {
+        for _ in 0..200 {
+            let path = format!("/generations/{id}");
+            let (_, body) = self.json(user, "GET", &path, Value::Null).await;
+            if body["status"] == wanted {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("never became {wanted}");
+    }
+}
+
+async fn read(response: Response<Body>) -> String {
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn parse(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or(Value::Null)
+}
+
+fn names(events: &str) -> Vec<&str> {
+    events
+        .lines()
+        .filter_map(|line| line.strip_prefix("event: "))
+        .collect()
+}
+
+fn text_of(events: &str) -> String {
+    events
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|data| parse(data)["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn an_answer_streams_is_saved_and_remembers_the_chat(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let events = read(site.send(&user, &chat, "Hello  there", "key-00001").await).await;
+    let names = names(&events);
+    assert_eq!(names[0], "started");
+    assert!(names.iter().filter(|name| **name == "delta").count() > 3);
+    assert_eq!(*names.last().unwrap(), "completed");
+
+    let saved = site.messages(&user, &chat).await;
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[1]["status"], "complete");
+    assert_eq!(saved[1]["text"], text_of(&events));
+
+    let next = read(site.send(&user, &chat, "Again", "key-00002").await).await;
+    assert!(text_of(&next).contains("Messages I can see: 3"));
+    let (_, list) = site.json(&user, "GET", "/conversations", Value::Null).await;
+    assert_eq!(list["items"][0]["title"], "Hello there");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn closing_the_tab_does_not_lose_the_answer(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    drop(site.send(&user, &chat, "Hello", "key-00001").await);
+    let id = site.running().await;
+    site.wait_for_status(&user, id, "complete").await;
+    let saved = site.messages(&user, &chat).await;
+    assert!(
+        saved[1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("You wrote: Hello")
+    );
+
+    // Reconnect in the middle: only events after number 2.
+    let path = format!("/api/v1/generations/{id}/events");
+    let request = Request::get(path)
+        .header("cookie", format!("session={}", user.token))
+        .header("last-event-id", "2")
+        .body(Body::empty())
+        .unwrap();
+    let events = read(site.app.clone().oneshot(request).await.unwrap()).await;
+    assert!(!names(&events).contains(&"started"));
+    assert!(events.contains("id: 3"));
+    assert!(names(&events).contains(&"completed"));
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn stop_keeps_the_text_and_can_be_repeated(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let response = site.send(&user, &chat, "[long]", "key-00001").await;
+    let id = site.running().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for _ in 0..2 {
+        let path = format!("/generations/{id}/cancel");
+        let (status, _) = site.json(&user, "POST", &path, Value::Null).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let events = read(response).await;
+    assert_eq!(*names(&events).last().unwrap(), "cancelled");
+    let saved = site.messages(&user, &chat).await;
+    assert_eq!(saved[1]["status"], "cancelled");
+    assert!(saved[1]["text"].as_str().unwrap().starts_with("word0"));
+    assert_eq!(saved[1]["text"], text_of(&events));
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn provider_failures_are_shown_and_text_is_kept(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    for (text, code, has_text) in [
+        ("[fail]", "provider_refused", false),
+        ("[break]", "provider_failed", true),
+    ] {
+        let events = read(site.send(&user, &chat, text, &format!("key-{code}")).await).await;
+        assert_eq!(
+            names(&events)
+                .iter()
+                .filter(|name| **name == "error")
+                .count(),
+            1
+        );
+        assert!(events.contains(code));
+        let saved = site.messages(&user, &chat).await;
+        let last = saved.last().unwrap();
+        assert_eq!(last["status"], "failed");
+        assert_eq!(!last["text"].as_str().unwrap().is_empty(), has_text);
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn sending_twice_starts_one_answer_and_a_second_must_wait(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let first = site.send(&user, &chat, "[long]", "key-00001").await;
+    let same = site.send(&user, &chat, "[long]", "key-00001").await;
+    assert_eq!(same.status(), StatusCode::OK);
+    assert_eq!(site.messages(&user, &chat).await.len(), 2);
+
+    let other = site.send(&user, &chat, "x", "key-00002").await;
+    assert_eq!(other.status(), StatusCode::CONFLICT);
+    let second = site.chat(&user).await;
+    assert_eq!(
+        site.send(&user, &second, "[long]", "key-00003")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let third = site.chat(&user).await;
+    assert_eq!(
+        site.send(&user, &third, "x", "key-00004").await.status(),
+        StatusCode::CONFLICT
+    );
+    drop(first);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn people_cannot_touch_each_others_chats(pool: PgPool) {
+    let site = Site::new(pool);
+    let a = site.user("a@x.com").await;
+    let b = site.user("b@x.com").await;
+    let chat = site.chat(&a).await;
+    let stream = site.send(&a, &chat, "[long]", "key-00001").await;
+    let id = site.running().await;
+    for (method, path) in [
+        ("GET", format!("/conversations/{chat}")),
+        ("GET", format!("/conversations/{chat}/messages")),
+        ("GET", format!("/generations/{id}")),
+        ("GET", format!("/generations/{id}/events")),
+        ("POST", format!("/generations/{id}/cancel")),
+    ] {
+        let (status, _) = site.json(&b, method, &path, Value::Null).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+    }
+    let reply = site.send(&b, &chat, "x", "key-00002").await;
+    assert_eq!(reply.status(), StatusCode::NOT_FOUND);
+    let (_, list) = site.json(&b, "GET", "/conversations", Value::Null).await;
+    assert_eq!(list["items"], json!([]));
+    site.wait_for_status(&a, id, "running").await;
+    drop(stream);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn bad_models_switches_and_messages_are_refused(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let path = format!("/conversations/{chat}/messages");
+    let post = async |text: String, model: Uuid, key: &str| {
+        let response = site
+            .raw(
+                &user,
+                "POST",
+                &path,
+                key,
+                json!({"text": text, "model_id": model}),
+            )
+            .await;
+        parse(&read(response).await)["error"]["code"].clone()
+    };
+    let fake = site.model("fake").await;
+    let gemini = site.model("gemini-3.8-flash").await;
+    // Gemini has no key or budget here.
+    assert_eq!(
+        post("x".into(), gemini, "key-00001").await,
+        "model_not_available"
+    );
+    assert_eq!(
+        post("x".into(), Uuid::nil(), "key-00002").await,
+        "model_not_available"
+    );
+    assert_eq!(post("  ".into(), fake, "key-00003").await, "invalid");
+    assert_eq!(
+        post("a".repeat(16_001), fake, "key-00004").await,
+        "message_too_long"
+    );
+    assert_eq!(post("x".into(), fake, "short").await, "bad_request");
+
+    for (off, on, code) in [
+        (
+            "UPDATE ai_switch SET enabled = false",
+            "UPDATE ai_switch SET enabled = true",
+            "ai_off",
+        ),
+        (
+            "UPDATE ai_providers SET enabled = false",
+            "UPDATE ai_providers SET enabled = true",
+            "model_not_available",
+        ),
+        (
+            "UPDATE ai_models SET enabled = false",
+            "UPDATE ai_models SET enabled = true",
+            "model_not_available",
+        ),
+        (
+            "UPDATE users SET email_verified_at = NULL",
+            "UPDATE users SET email_verified_at = now()",
+            "email_not_verified",
+        ),
+    ] {
+        sqlx::query(off).execute(&pool).await.unwrap();
+        assert_eq!(post("x".into(), fake, "key-00005").await, code);
+        sqlx::query(on).execute(&pool).await.unwrap();
+    }
+    let (_, models) = site.json(&user, "GET", "/models", Value::Null).await;
+    assert_eq!(models["items"].as_array().unwrap().len(), 1);
+    assert!(site.messages(&user, &chat).await.is_empty());
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn twenty_requests_at_once_cannot_overspend(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    let user = site.user("a@x.com").await;
+    let budget = Budget {
+        daily_micros: 10_000_000,
+        monthly_micros: 10_000_000,
+    };
+    let usage = Arc::new(UsageService::new(pool.clone(), budget));
+    // The free plan allows 50,000 a day, so only 5 of these fit.
+    let mut tasks = Vec::new();
+    for _ in 0..20 {
+        let (usage, pool) = (usage.clone(), pool.clone());
+        tasks.push(tokio::spawn(async move {
+            let mut tx = pool.begin().await.unwrap();
+            let ok = usage
+                .reserve(&mut tx, user.id, "gemini", 10_000, chrono::Utc::now())
+                .await
+                .is_ok();
+            if ok {
+                tx.commit().await.unwrap();
+            }
+            ok
+        }));
+    }
+    let mut passed = 0;
+    for task in tasks {
+        passed += u32::from(task.await.unwrap());
+    }
+    assert_eq!(passed, 5);
+    let most: i64 = sqlx::query_scalar("SELECT max(reserved_micros) FROM spend_periods")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(most, 50_000);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn no_budget_means_no_paid_calls(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    let user = site.user("a@x.com").await;
+    let mut tx = pool.begin().await.unwrap();
+    let result = site
+        .state
+        .usage
+        .reserve(&mut tx, user.id, "gemini", 1, chrono::Utc::now())
+        .await;
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "The AI is turned off right now."
+    );
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn money_is_settled_once(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    // Reservations need a budget, so prices stay tiny and the budget is not zero.
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    read(site.send(&user, &chat, "Hello", "key-00001").await).await;
+    let (records, reserved): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM usage_records), (SELECT sum(reserved_micros)::bigint FROM spend_periods)",
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!((records, reserved), (1, 0));
+    let (_, usage) = site.json(&user, "GET", "/me/usage", Value::Null).await;
+    assert_eq!(usage["requests_today"], 1);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_dead_servers_answer_is_closed_and_charged(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let stream = site.send(&user, &chat, "[hang]", "key-00001").await;
+    let id = site.running().await;
+    // As if this server had died while holding 700 micros.
+    sqlx::query("UPDATE generations SET lease_expires_at = now() - interval '1 second', reserved_micros = 700")
+        .execute(&pool).await.unwrap();
+    sqlx::query("UPDATE spend_periods SET reserved_micros = 700")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(site.state.generation.sweep().await.unwrap(), 1);
+    assert_eq!(site.state.generation.sweep().await.unwrap(), 0);
+    site.wait_for_status(&user, id, "interrupted").await;
+    assert_eq!(
+        site.messages(&user, &chat).await[1]["status"],
+        "interrupted"
+    );
+    let totals: (i64, i64) =
+        sqlx::query_as("SELECT max(reserved_micros), min(spent_micros) FROM spend_periods")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(totals, (0, 700));
+    // The old task ends later and must not charge again.
+    site.state.generation.cancel(user.id, id).await.unwrap();
+    read(stream).await;
+    let spent: i64 = sqlx::query_scalar("SELECT max(spent_micros) FROM spend_periods")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(spent, 700);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn shutdown_saves_what_was_written(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let stream = site.send(&user, &chat, "[long]", "key-00001").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    site.state.generation.shutdown().await;
+    assert!(read(stream).await.contains("interrupted"));
+    let saved = site.messages(&user, &chat).await;
+    assert_eq!(saved[1]["status"], "interrupted");
+    assert!(!saved[1]["text"].as_str().unwrap().is_empty());
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn old_chats_come_in_pages(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    for number in 0..3 {
+        let chat = site.chat(&user).await;
+        read(
+            site.send(
+                &user,
+                &chat,
+                &format!("chat {number}"),
+                &format!("key-0000{number}"),
+            )
+            .await,
+        )
+        .await;
+    }
+    let (_, first) = site
+        .json(&user, "GET", "/conversations?limit=2", Value::Null)
+        .await;
+    assert_eq!(first["items"][0]["title"], "chat 2");
+    let path = format!(
+        "/conversations?limit=2&cursor={}",
+        first["next_cursor"].as_str().unwrap()
+    );
+    let (_, second) = site.json(&user, "GET", &path, Value::Null).await;
+    assert_eq!(second["items"].as_array().unwrap().len(), 1);
+    assert_eq!(second["next_cursor"], Value::Null);
+    let (status, _) = site
+        .json(&user, "GET", "/conversations?cursor=junk", Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn deleting_the_account_erases_chats(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    read(site.send(&user, &chat, "private words", "key-00001").await).await;
+    let mut db = pool.acquire().await.unwrap();
+    server::modules::conversations::service::erase_all(&mut db, user.id)
+        .await
+        .unwrap();
+    let left: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM conversations), (SELECT count(*) FROM messages),
+                (SELECT count(*) FROM usage_records)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0, 1));
+}

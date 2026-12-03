@@ -4,6 +4,8 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::modules::conversations;
+
 #[derive(Serialize, ToSchema)]
 pub struct Me {
     pub id: Uuid,
@@ -40,6 +42,7 @@ pub async fn rename(pool: &PgPool, id: Uuid, name: &str) -> sqlx::Result<()> {
 /// Frees the email and removes personal details at once.
 pub async fn delete(pool: &PgPool, id: Uuid) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
+    conversations::service::erase_all(&mut tx, id).await?;
     sqlx::query!(
         "UPDATE users SET deleted_at = now(), updated_at = now(),
                 email = ('deleted-' || id || '@invalid')::citext,

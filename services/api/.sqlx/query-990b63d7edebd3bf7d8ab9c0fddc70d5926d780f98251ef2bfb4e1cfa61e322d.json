@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE messages SET parts = $2, search_text = $3, status = $4, provider_state = $5\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "990b63d7edebd3bf7d8ab9c0fddc70d5926d780f98251ef2bfb4e1cfa61e322d"
+}

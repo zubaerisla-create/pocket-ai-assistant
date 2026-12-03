@@ -20,6 +20,18 @@ pub enum ApiError {
     Unauthorized,
     #[error("This request did not come from our site. Reload and try again.")]
     BadCsrf,
+    #[error("Please confirm your email first.")]
+    EmailNotVerified,
+    #[error("This model is not available to you.")]
+    ModelNotAvailable,
+    #[error("Your message is too long.")]
+    MessageTooLong,
+    #[error("An answer is already being written. Wait or stop it first.")]
+    Busy,
+    #[error("You have used your limit for now. Please try again later.")]
+    QuotaExceeded,
+    #[error("The AI is turned off right now.")]
+    AiOff,
     #[error("This page or item does not exist.")]
     NotFound,
     #[error("This method is not allowed here.")]
@@ -52,6 +64,12 @@ impl ApiError {
             Self::BadCredentials => (StatusCode::UNAUTHORIZED, "bad_credentials"),
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::BadCsrf => (StatusCode::FORBIDDEN, "bad_csrf"),
+            Self::EmailNotVerified => (StatusCode::FORBIDDEN, "email_not_verified"),
+            Self::ModelNotAvailable => (StatusCode::UNPROCESSABLE_ENTITY, "model_not_available"),
+            Self::MessageTooLong => (StatusCode::UNPROCESSABLE_ENTITY, "message_too_long"),
+            Self::Busy => (StatusCode::CONFLICT, "busy"),
+            Self::QuotaExceeded => (StatusCode::TOO_MANY_REQUESTS, "quota_exceeded"),
+            Self::AiOff => (StatusCode::SERVICE_UNAVAILABLE, "ai_off"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
             Self::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "too_large"),

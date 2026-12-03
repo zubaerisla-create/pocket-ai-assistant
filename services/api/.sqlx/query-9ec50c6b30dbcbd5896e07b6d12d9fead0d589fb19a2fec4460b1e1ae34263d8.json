@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.remote_id, m.provider_code, m.context_tokens, m.max_output_tokens,\n                      price.input_micros_per_million AS input,\n                      price.cached_micros_per_million AS cached,\n                      price.output_micros_per_million AS output\n               FROM ai_models m\n               JOIN ai_providers p ON p.code = m.provider_code\n               JOIN plan_models pm ON pm.model_id = m.id\n               JOIN users u ON u.plan_code = pm.plan_code\n               JOIN LATERAL (SELECT * FROM model_prices\n                             WHERE model_id = m.id AND effective_from <= $3\n                             ORDER BY effective_from DESC LIMIT 1) price ON true\n               WHERE m.id = $1 AND u.id = $2 AND m.enabled AND p.enabled",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "remote_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_models",
+            "name": "remote_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "provider_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_models",
+            "name": "provider_code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "context_tokens",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ai_models",
+            "name": "context_tokens"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "max_output_tokens",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ai_models",
+            "name": "max_output_tokens"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "input",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "model_prices",
+            "name": "input_micros_per_million"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cached",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "model_prices",
+            "name": "cached_micros_per_million"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "output",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "model_prices",
+            "name": "output_micros_per_million"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9ec50c6b30dbcbd5896e07b6d12d9fead0d589fb19a2fec4460b1e1ae34263d8"
+}

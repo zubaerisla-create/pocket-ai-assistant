@@ -75,6 +75,23 @@ impl WebSettings {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct AiConfig {
+    pub gemini_key: Option<SecretString>,
+    /// On the free tier Google may read prompts, so people are warned.
+    pub gemini_paid: bool,
+    /// A pretend AI for local work.
+    pub fake: bool,
+    pub budget: Budget,
+}
+
+/// Whole-site limits. Zero means no paid calls.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Budget {
+    pub daily_micros: i64,
+    pub monthly_micros: i64,
+}
+
 #[derive(Debug)]
 pub enum MailConfig {
     Gmail {
@@ -92,6 +109,7 @@ pub struct Config {
     pub web: WebSettings,
     pub app_name: String,
     pub mail: MailConfig,
+    pub ai: AiConfig,
     pub bind_addr: SocketAddr,
     pub database_url: SecretString,
     pub database_max_connections: u32,
@@ -116,6 +134,15 @@ impl Config {
             },
             app_name: get("APP_NAME").unwrap_or_else(|| "Pocket".to_owned()),
             mail: mail(&get)?,
+            ai: AiConfig {
+                gemini_key: get("GEMINI_API_KEY").map(SecretString::from),
+                gemini_paid: parse("GEMINI_PAID", get("GEMINI_PAID"), false)?,
+                fake: parse("AI_FAKE", get("AI_FAKE"), false)?,
+                budget: Budget {
+                    daily_micros: dollars("AI_DAILY_BUDGET_USD", get("AI_DAILY_BUDGET_USD"))?,
+                    monthly_micros: dollars("AI_MONTHLY_BUDGET_USD", get("AI_MONTHLY_BUDGET_USD"))?,
+                },
+            },
             bind_addr: parse(
                 "BIND_ADDR",
                 get("BIND_ADDR"),
@@ -167,6 +194,16 @@ fn mail(get: &impl Fn(&str) -> Option<String>) -> Result<MailConfig, ConfigError
             from: get("MAIL_FROM").ok_or(ConfigError::Missing("MAIL_FROM"))?,
         }),
     }
+}
+
+fn dollars(name: &'static str, value: Option<String>) -> Result<i64, ConfigError> {
+    let amount = parse(name, value, 0.0_f64)?;
+    if !(0.0..=1_000_000.0).contains(&amount) {
+        return Err(ConfigError::Invalid(name));
+    }
+    // In range, so nothing is lost.
+    #[allow(clippy::cast_possible_truncation)]
+    Ok((amount * 1_000_000.0).round() as i64)
 }
 
 fn origin(value: Option<String>) -> Result<String, ConfigError> {
@@ -276,6 +313,14 @@ mod tests {
     }
 
     #[test]
+    fn ai_spending_is_off_until_a_budget_is_set() {
+        let db = ("DATABASE_URL", "postgres://x");
+        assert_eq!(load(&[db]).unwrap().ai.budget.daily_micros, 0);
+        let set = load(&[db, ("AI_DAILY_BUDGET_USD", "1.5")]).unwrap();
+        assert_eq!(set.ai.budget.daily_micros, 1_500_000);
+    }
+
+    #[test]
     fn requires_a_database() {
         let missing = ConfigError::Missing("DATABASE_URL");
         assert_eq!(load(&[]).unwrap_err(), missing);
@@ -286,6 +331,8 @@ mod tests {
     fn rejects_bad_values() {
         for (name, value) in [
             ("BIND_ADDR", "nope"),
+            ("AI_DAILY_BUDGET_USD", "-1"),
+            ("AI_MONTHLY_BUDGET_USD", "NaN"),
             ("PUBLIC_URL", "ftp://x"),
             ("ALLOWED_COUNTRIES", "Bangladesh"),
             ("DATABASE_MAX_CONNECTIONS", "0"),

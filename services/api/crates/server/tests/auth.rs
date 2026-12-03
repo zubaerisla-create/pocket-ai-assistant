@@ -9,7 +9,13 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use server::{app, config::WebSettings, db, mail::Mailer, state::AppState};
+use server::{
+    app,
+    config::{AiConfig, WebSettings},
+    db,
+    mail::Mailer,
+    state::AppState,
+};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -42,7 +48,8 @@ impl Site {
             allowed_countries: ["BD".to_owned()].into(),
         };
         let mailer = Mailer::memory("Test", ORIGIN);
-        let state = AppState::new(pool, settings, mailer.clone()).unwrap();
+        let state =
+            AppState::new(pool, settings, mailer.clone(), &AiConfig::default(), "Test").unwrap();
         Self {
             app: app::router(state, Duration::from_secs(20)),
             mailer,

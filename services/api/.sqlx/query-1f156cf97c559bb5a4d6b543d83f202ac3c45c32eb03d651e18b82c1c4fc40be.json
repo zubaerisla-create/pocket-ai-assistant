@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE generations SET lease_expires_at = now() + make_interval(secs => $2)\n             WHERE id = $1 AND status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1f156cf97c559bb5a4d6b543d83f202ac3c45c32eb03d651e18b82c1c4fc40be"
+}

@@ -6,5 +6,6 @@ source scripts/env.sh
 DATABASE_URL="postgres://owner:$(env_value DB_OWNER_PASSWORD)@127.0.0.1:$(env_value DB_PORT)/$(env_value DB_NAME)"
 export DATABASE_URL
 cd services/api
-sqlx migrate run
-cargo sqlx prepare --workspace
+# Without --no-dotenv, sqlx can print .env lines, including passwords.
+sqlx migrate run --no-dotenv
+cargo sqlx prepare --no-dotenv --workspace

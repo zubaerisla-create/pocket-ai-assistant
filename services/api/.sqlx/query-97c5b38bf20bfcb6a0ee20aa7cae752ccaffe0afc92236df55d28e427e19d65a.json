@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id, g.status, g.error_code, COALESCE(m.search_text, '') AS \"text!\",\n                      g.user_message_id, g.assistant_message_id\n               FROM generations g LEFT JOIN messages m ON m.id = g.assistant_message_id\n               WHERE g.id = $1 AND g.user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "generations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "generations",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "error_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "generations",
+            "name": "error_code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "text!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "user_message_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "generations",
+            "name": "user_message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "assistant_message_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "generations",
+            "name": "assistant_message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "97c5b38bf20bfcb6a0ee20aa7cae752ccaffe0afc92236df55d28e427e19d65a"
+}
