@@ -37,11 +37,18 @@ pub struct WebSettings {
     /// Such as https://example.com, with no slash at the end.
     pub public_origin: String,
     pub allowed_countries: BTreeSet<String>,
+    /// When not empty, only these people can sign up.
+    pub invited_emails: BTreeSet<String>,
 }
 
 const SESSION_SECONDS: u32 = 60 * 24 * 60 * 60;
 
 impl WebSettings {
+    #[must_use]
+    pub fn may_sign_up(&self, email: &str) -> bool {
+        self.invited_emails.is_empty() || self.invited_emails.contains(&email.to_lowercase())
+    }
+
     fn is_https(&self) -> bool {
         self.public_origin.starts_with("https://")
     }
@@ -131,6 +138,12 @@ impl Config {
             web: WebSettings {
                 public_origin: origin(get("PUBLIC_URL"))?,
                 allowed_countries: countries(get("ALLOWED_COUNTRIES"))?,
+                invited_emails: get("INVITED_EMAILS")
+                    .unwrap_or_default()
+                    .split(',')
+                    .map(|email| email.trim().to_lowercase())
+                    .filter(|email| !email.is_empty())
+                    .collect(),
             },
             app_name: get("APP_NAME").unwrap_or_else(|| "Pocket".to_owned()),
             mail: mail(&get)?,
@@ -318,6 +331,17 @@ mod tests {
         assert_eq!(load(&[db]).unwrap().ai.budget.daily_micros, 0);
         let set = load(&[db, ("AI_DAILY_BUDGET_USD", "1.5")]).unwrap();
         assert_eq!(set.ai.budget.daily_micros, 1_500_000);
+    }
+
+    #[test]
+    fn invitations_limit_sign_up_only_when_set() {
+        let db = ("DATABASE_URL", "postgres://x");
+        assert!(load(&[db]).unwrap().web.may_sign_up("any@x.com"));
+        let web = load(&[db, ("INVITED_EMAILS", "Me@x.com, you@x.com")])
+            .unwrap()
+            .web;
+        assert!(web.may_sign_up("ME@x.com"));
+        assert!(!web.may_sign_up("any@x.com"));
     }
 
     #[test]
