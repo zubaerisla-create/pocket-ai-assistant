@@ -1,6 +1,6 @@
 //! Settings from environment variables. Nothing else reads the environment.
 
-use std::{net::SocketAddr, str::FromStr, time::Duration};
+use std::{collections::BTreeSet, net::SocketAddr, str::FromStr, time::Duration};
 
 use secrecy::SecretString;
 
@@ -31,8 +31,56 @@ impl FromStr for LogFormat {
     }
 }
 
+/// What request handlers need to know.
+#[derive(Debug, Clone)]
+pub struct WebSettings {
+    /// Such as https://example.com, with no slash at the end.
+    pub public_origin: String,
+    pub allowed_countries: BTreeSet<String>,
+}
+
+const SESSION_SECONDS: u32 = 60 * 24 * 60 * 60;
+
+impl WebSettings {
+    fn is_https(&self) -> bool {
+        self.public_origin.starts_with("https://")
+    }
+
+    /// Browsers accept the `__Host-` prefix only over HTTPS.
+    #[must_use]
+    pub fn cookie_name(&self) -> &'static str {
+        if self.is_https() {
+            "__Host-session"
+        } else {
+            "session"
+        }
+    }
+
+    #[must_use]
+    pub fn session_cookie(&self, token: &str) -> String {
+        self.cookie(token, SESSION_SECONDS)
+    }
+
+    #[must_use]
+    pub fn clear_cookie(&self) -> String {
+        self.cookie("", 0)
+    }
+
+    fn cookie(&self, value: &str, max_age: u32) -> String {
+        let secure = if self.is_https() { "; Secure" } else { "" };
+        format!(
+            "{}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}",
+            self.cookie_name()
+        )
+    }
+}
+
 #[derive(Debug)]
 pub struct Config {
+    pub web: WebSettings,
+    pub app_name: String,
+    pub smtp_url: SecretString,
+    pub mail_from: String,
     pub bind_addr: SocketAddr,
     pub database_url: SecretString,
     pub database_max_connections: u32,
@@ -51,6 +99,15 @@ impl Config {
         let get = |name: &str| get(name).filter(|value| !value.is_empty());
 
         Ok(Self {
+            web: WebSettings {
+                public_origin: origin(get("PUBLIC_URL"))?,
+                allowed_countries: countries(get("ALLOWED_COUNTRIES"))?,
+            },
+            app_name: get("APP_NAME").unwrap_or_else(|| "Pocket".to_owned()),
+            smtp_url: get("SMTP_URL")
+                .map(SecretString::from)
+                .ok_or(ConfigError::Missing("SMTP_URL"))?,
+            mail_from: get("MAIL_FROM").ok_or(ConfigError::Missing("MAIL_FROM"))?,
             bind_addr: parse(
                 "BIND_ADDR",
                 get("BIND_ADDR"),
@@ -85,6 +142,35 @@ fn parse<T: FromStr>(
     })
 }
 
+fn origin(value: Option<String>) -> Result<String, ConfigError> {
+    let value = value.ok_or(ConfigError::Missing("PUBLIC_URL"))?;
+    let invalid = ConfigError::Invalid("PUBLIC_URL");
+    match url::Url::parse(&value) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") => {
+            Ok(url.origin().ascii_serialization())
+        }
+        _ => Err(invalid),
+    }
+}
+
+/// Closed by default: an empty list means nobody can sign up.
+fn countries(value: Option<String>) -> Result<BTreeSet<String>, ConfigError> {
+    let codes: BTreeSet<String> = value
+        .unwrap_or_default()
+        .split(',')
+        .map(|code| code.trim().to_uppercase())
+        .filter(|code| !code.is_empty())
+        .collect();
+    if codes
+        .iter()
+        .all(|code| code.len() == 2 && code.chars().all(|c| c.is_ascii_uppercase()))
+    {
+        Ok(codes)
+    } else {
+        Err(ConfigError::Invalid("ALLOWED_COUNTRIES"))
+    }
+}
+
 fn positive(name: &'static str, value: Option<String>, default: u32) -> Result<u32, ConfigError> {
     match parse(name, value, default)? {
         0 => Err(ConfigError::Invalid(name)),
@@ -104,9 +190,16 @@ fn seconds(
 mod tests {
     use super::*;
 
+    const REQUIRED: [(&str, &str); 3] = [
+        ("PUBLIC_URL", "https://example.com/"),
+        ("SMTP_URL", "smtp://mail"),
+        ("MAIL_FROM", "a@example.com"),
+    ];
+
     fn load(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
         Config::from_lookup(|name| {
             vars.iter()
+                .chain(&REQUIRED)
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| (*value).to_owned())
         })
@@ -121,6 +214,23 @@ mod tests {
     }
 
     #[test]
+    fn https_cookies_are_locked_down_and_countries_start_closed() {
+        let web = load(&[("DATABASE_URL", "postgres://x")]).unwrap().web;
+        assert_eq!(web.public_origin, "https://example.com");
+        assert!(web.allowed_countries.is_empty());
+        let cookie = web.session_cookie("t");
+        for part in [
+            "__Host-session=t",
+            "Secure",
+            "HttpOnly",
+            "SameSite=Lax",
+            "Path=/",
+        ] {
+            assert!(cookie.contains(part), "{part}");
+        }
+    }
+
+    #[test]
     fn requires_a_database() {
         let missing = ConfigError::Missing("DATABASE_URL");
         assert_eq!(load(&[]).unwrap_err(), missing);
@@ -131,6 +241,8 @@ mod tests {
     fn rejects_bad_values() {
         for (name, value) in [
             ("BIND_ADDR", "nope"),
+            ("PUBLIC_URL", "ftp://x"),
+            ("ALLOWED_COUNTRIES", "Bangladesh"),
             ("DATABASE_MAX_CONNECTIONS", "0"),
             ("LOG_FORMAT", "xml"),
             ("REQUEST_TIMEOUT_SECONDS", "-1"),

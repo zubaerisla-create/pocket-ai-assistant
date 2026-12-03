@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET deleted_at = now(), updated_at = now(),\n                email = ('deleted-' || id || '@invalid')::citext,\n                display_name = 'Deleted', password_hash = 'deleted'\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b5de6be5e13baa6d854324425030fb3ab0c59b5d972d0465beee76d1f819730"
+}

@@ -21,7 +21,7 @@ pub async fn request_id(mut request: Request, next: Next) -> Response {
     request.extensions_mut().insert(RequestId(id.clone()));
 
     let response = next.run(request).await;
-    let mut response = match response.extensions().get::<ApiError>().copied() {
+    let mut response = match response.extensions().get::<ApiError>().cloned() {
         Some(error) => {
             // Keep headers that the framework set, such as Allow.
             let headers = response.headers().clone();

@@ -1,22 +1,25 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-import { isApiReady } from "./api";
+vi.mock("next/headers", () => ({ cookies: async () => ({ toString: () => "session=abc" }) }));
+import { getSessions } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const stub = (reply: () => Promise<Response>) => vi.stubGlobal("fetch", vi.fn(reply));
-
-it("is ready when the API says ok", async () => {
-  stub(async () => Response.json({ status: "ok" }));
-  expect(await isApiReady()).toBe(true);
+it("forwards the person's cookie", async () => {
+  const fetch = vi.fn(async (url: URL, init?: RequestInit) => {
+    void url;
+    void init;
+    return Response.json({ items: [{ id: "1" }] });
+  });
+  vi.stubGlobal("fetch", fetch);
+  expect(await getSessions()).toHaveLength(1);
+  expect(fetch.mock.calls[0]?.[1]?.headers).toEqual({ cookie: "session=abc" });
 });
 
-it.each([
-  ["an error status", async () => Response.json({ error: {} }, { status: 503 })],
-  ["a reply that is not JSON", async () => new Response("<html>")],
-  ["no connection", async () => Promise.reject(new TypeError("down"))],
-])("is not ready after %s", async (_, reply) => {
-  stub(reply);
-  expect(await isApiReady()).toBe(false);
+it("treats 401 as logged out, and other errors as errors", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 401 })));
+  expect(await getSessions()).toEqual([]);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+  await expect(getSessions()).rejects.toThrow("503");
 });

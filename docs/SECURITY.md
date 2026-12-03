@@ -14,7 +14,7 @@
 - `Lax` rather than `Strict`, so links from email still open logged in. CSRF checks cover the gap.
 
 ## Passwords
-Argon2id, at least 19 MiB memory, 2 passes, 1 lane; tuned on the real server. Runs on blocking threads with a cap on parallel hashes, so logins cannot exhaust memory. Length 10–128, checked against common leaked passwords offline. No forced symbol rules.
+Argon2id, at least 19 MiB memory, 2 passes, 1 lane; tuned on the real server. Runs on blocking threads with a cap on parallel hashes, so logins cannot exhaust memory. Length 10–128, to be checked against common leaked passwords offline (not built yet). No forced symbol rules.
 
 Login, register and reset give the same reply and do similar work whether or not an email exists.
 

@@ -1,6 +1,6 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use server::{app, config::Config, db, shutdown, state::AppState, telemetry};
+use server::{app, config::Config, db, mail::Mailer, shutdown, state::AppState, telemetry};
 use tokio::net::TcpListener;
 
 #[derive(Parser)]
@@ -37,7 +37,14 @@ async fn serve() -> anyhow::Result<()> {
     telemetry::init(config.log_format)?;
 
     let pool = db::pool(&config)?;
-    let router = app::router(AppState::new(pool.clone()), config.request_timeout);
+    let mailer = Mailer::smtp(
+        &config.smtp_url,
+        &config.mail_from,
+        &config.app_name,
+        &config.web.public_origin,
+    )?;
+    let state = AppState::new(pool.clone(), config.web, mailer)?;
+    let router = app::router(state, config.request_timeout);
     let listener = TcpListener::bind(config.bind_addr)
         .await
         .with_context(|| format!("cannot listen on {}", config.bind_addr))?;

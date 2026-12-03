@@ -8,12 +8,18 @@ use axum::{
     http::{Request, Response, StatusCode},
 };
 use http_body_util::BodyExt;
-use server::{app, db, state::AppState};
+use server::{app, config::WebSettings, db, mail::Mailer, state::AppState};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt;
 
 fn app(pool: PgPool) -> Router {
-    app::router(AppState::new(pool), Duration::from_secs(5))
+    let settings = WebSettings {
+        public_origin: "http://localhost:8080".into(),
+        allowed_countries: ["BD".to_owned()].into(),
+    };
+    let mailer = Mailer::memory("Test", "http://localhost:8080");
+    let state = AppState::new(pool, settings, mailer).unwrap();
+    app::router(state, Duration::from_secs(5))
 }
 
 /// Nothing listens on port 1, so this database is always down.

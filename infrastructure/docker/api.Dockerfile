@@ -3,6 +3,8 @@ WORKDIR /src
 COPY services/api/Cargo.toml services/api/Cargo.lock ./
 COPY services/api/crates crates
 COPY services/api/migrations migrations
+COPY services/api/.sqlx .sqlx
+ENV SQLX_OFFLINE=true
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked --bin server && cp target/release/server /server
