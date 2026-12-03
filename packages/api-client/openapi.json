@@ -1207,6 +1207,10 @@
           },
           "text": {
             "type": "string"
+          },
+          "use_news": {
+            "type": "boolean",
+            "description": "Adds today's headlines for the AI to use."
           }
         }
       },

@@ -11,6 +11,7 @@ use crate::{
         auth::{limiter::Limiter, service::AuthService},
         catalog::{Catalog, Provider},
         generation::service::GenerationService,
+        news::News,
         usage::UsageService,
     },
 };
@@ -43,6 +44,7 @@ impl AppState {
             pool.clone(),
             catalog.clone(),
             usage.clone(),
+            News::new(),
             brand,
             crate::modules::generation::service::default_times(),
         );
@@ -59,19 +61,20 @@ impl AppState {
     }
 }
 
-/// Gemini needs a key and a budget. Without both it stays off.
+/// A paid Gemini key needs a budget. A free key has no cost, so it does not.
 fn providers(ai: &AiConfig) -> Result<HashMap<String, Provider>, ApiError> {
     let mut providers = HashMap::new();
     let has_budget = ai.budget.daily_micros > 0 && ai.budget.monthly_micros > 0;
     match &ai.gemini_key {
-        Some(key) if has_budget => {
+        Some(key) if has_budget || !ai.gemini_paid => {
             let provider = Provider {
                 chat: Arc::new(Gemini::new(key).map_err(ApiError::internal)?),
+                free: !ai.gemini_paid,
                 notice: (!ai.gemini_paid).then(|| FREE_TIER_NOTICE.to_owned()),
             };
             providers.insert("gemini".to_owned(), provider);
         }
-        Some(_) => tracing::warn!("Gemini is off: no AI budget is set"),
+        Some(_) => tracing::warn!("Gemini is off: a paid key needs an AI budget"),
         None => tracing::info!("Gemini is off: no key is set"),
     }
     if ai.fake {
@@ -79,6 +82,7 @@ fn providers(ai: &AiConfig) -> Result<HashMap<String, Provider>, ApiError> {
             chat: Arc::new(Fake {
                 delay: Duration::from_millis(40),
             }),
+            free: true,
             notice: None,
         };
         providers.insert("fake".to_owned(), provider);

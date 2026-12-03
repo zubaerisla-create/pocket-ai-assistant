@@ -2,7 +2,7 @@
 
 A personal AI assistant: one account and one history on web, mobile and a future device.
 
-**Status: Phase 2.** Accounts and login work. Chat is not built yet.
+**Status: Phase 3.** Accounts, chat with Gemini, news and browser voice work. Chat editing and search are not built yet.
 
 ```bash
 ./scripts/setup.sh

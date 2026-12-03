@@ -473,14 +473,28 @@ async fn a_dead_servers_answer_is_closed_and_charged(pool: PgPool) {
     let chat = site.chat(&user).await;
     let stream = site.send(&user, &chat, "[hang]", "key-00001").await;
     let id = site.running().await;
-    // As if this server had died while holding 700 micros.
-    sqlx::query("UPDATE generations SET lease_expires_at = now() - interval '1 second', reserved_micros = 700")
-        .execute(&pool).await.unwrap();
+    // As if this server had died while holding 700 micros. The real task still
+    // renews its lease each second, which can undo this, so try more than once.
+    sqlx::query("UPDATE generations SET reserved_micros = 700")
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("UPDATE spend_periods SET reserved_micros = 700")
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(site.state.generation.sweep().await.unwrap(), 1);
+    let mut closed = 0;
+    for _ in 0..20 {
+        sqlx::query("UPDATE generations SET lease_expires_at = now() - interval '1 second'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        closed = site.state.generation.sweep().await.unwrap();
+        if closed > 0 {
+            break;
+        }
+    }
+    assert_eq!(closed, 1);
     assert_eq!(site.state.generation.sweep().await.unwrap(), 0);
     site.wait_for_status(&user, id, "interrupted").await;
     assert_eq!(

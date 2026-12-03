@@ -15,6 +15,8 @@ use crate::error::ApiError;
 
 pub struct Provider {
     pub chat: Arc<dyn ChatProvider>,
+    /// A free key: no money is spent, only request limits apply.
+    pub free: bool,
     /// Shown to people next to the model.
     pub notice: Option<String>,
 }
@@ -145,10 +147,18 @@ impl Catalog {
             remote_id: row.remote_id,
             context_tokens: row.context_tokens,
             max_output_tokens: row.max_output_tokens,
-            price: Price {
-                input: row.input,
-                cached: row.cached,
-                output: row.output,
+            price: if provider.free {
+                Price {
+                    input: 0,
+                    cached: 0,
+                    output: 0,
+                }
+            } else {
+                Price {
+                    input: row.input,
+                    cached: row.cached,
+                    output: row.output,
+                }
             },
         })
     }

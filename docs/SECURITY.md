@@ -85,4 +85,10 @@ All limits are settings. All must pass before a call.
 | Emergency | Kill switches for site, provider and model; read from the database on every call, no restart |
 | Outside our code | Budget set in the provider's own console |
 
-**No budget set means no AI calls.** The real provider stays disabled until you set limits.
+**Paid key: no budget means no AI calls.**
+
+**Free key (`GEMINI_PAID=false`): no budget is needed.** Each person gets 50 messages a day. The app cannot tell if a key is free. If billing is turned on at Google, set `GEMINI_PAID=true` and both budgets, or no dollar limit protects you. Free keys are for testing only.
+
+## News and voice
+- News comes from five fixed public feeds. People cannot choose the addresses. Headlines are untrusted text. Check each site's terms before public launch.
+- Voice typing runs in the browser. Chrome sends the sound to Google.

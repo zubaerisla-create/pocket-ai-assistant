@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Composer } from "./composer";
 import { Markdown } from "./markdown";
 import { useChat, type ChatMessage } from "./use-chat";
+import { speak } from "./voice";
 
 const EXAMPLES = ["Plan my week", "Explain an idea simply", "Help me write an email"];
 const NEAR_BOTTOM_PX = 80;
@@ -21,9 +22,9 @@ export function ChatView({ conversationId, initial, models }: Props) {
     if (follow) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [chat.messages, follow]);
 
-  function send(text: string) {
+  function send(text: string, useNews = false) {
     setFollow(true);
-    void chat.submit(text, modelId);
+    void chat.submit(text, modelId, useNews);
   }
 
   const composer = (
@@ -123,8 +124,44 @@ function Message({ message }: { message: ChatMessage }) {
       {message.text && <Markdown text={message.text} />}
       {message.status === "running" && !message.text && <p className="text-muted">Thinking…</p>}
       {note && <p className="pt-2 text-sm text-muted">{note}</p>}
-      {message.status !== "running" && message.text && <CopyButton text={message.text} />}
+      {message.status !== "running" && message.text && (
+        <div className="flex gap-4">
+          <CopyButton text={message.text} />
+          <ListenButton text={message.text} />
+        </div>
+      )}
     </div>
+  );
+}
+
+function ListenButton({ text }: { text: string }) {
+  const [speaking, setSpeaking] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  function toggle() {
+    if (speaking) {
+      speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    if (!("speechSynthesis" in window)) {
+      setProblem("This browser cannot read aloud.");
+      return;
+    }
+    const failed = speak(text, () => setSpeaking(false));
+    setProblem(failed);
+    setSpeaking(!failed);
+  }
+
+  return (
+    <>
+      <button type="button" className="pt-2 text-sm text-muted underline" onClick={toggle}>
+        {speaking ? "Stop reading" : "Listen"}
+      </button>
+      <span role="status" className="pt-2 text-sm text-muted">
+        {problem}
+      </span>
+    </>
   );
 }
 
