@@ -5,6 +5,11 @@ x-api-env: &api-env
   APP_NAME: ${APP_NAME:-Pocket}
   PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
   ALLOWED_COUNTRIES: ${ALLOWED_COUNTRIES:-BD}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_PAID: ${GEMINI_PAID:-false}
+  AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-}
+  AI_MONTHLY_BUDGET_USD: ${AI_MONTHLY_BUDGET_USD:-}
+  AI_FAKE: ${AI_FAKE:-true}
   MAIL_NAME: ${MAIL_NAME:-}
   APP_PASSWORD: ${APP_PASSWORD:-}
   SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
@@ -55,7 +60,7 @@ services:
       SHUTDOWN_GRACE_SECONDS: ${SHUTDOWN_GRACE_SECONDS:-30}
     depends_on:
       migrate: { condition: service_completed_successfully }
-    stop_grace_period: 35s
+    stop_grace_period: 45s
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

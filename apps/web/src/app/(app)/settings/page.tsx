@@ -26,7 +26,8 @@ export default async function SettingsPage() {
   const [sessions, cookieStore] = await Promise.all([getSessions(), cookies()]);
 
   return (
-    <>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-[720px] px-4 py-8">
       <h1 className="pb-6 text-[28px] leading-9 font-semibold">Settings</h1>
       <Section title="Profile">
         <p className="text-muted">{me.email}</p>
@@ -45,6 +46,7 @@ export default async function SettingsPage() {
       <Section title="Delete account">
         <DeleteAccountForm />
       </Section>
-    </>
+      </div>
+    </div>
   );
 }

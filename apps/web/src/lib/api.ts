@@ -1,6 +1,16 @@
 import "server-only";
 
-import type { Me, SessionInfo, SessionList } from "@assistant/api-client";
+import type {
+  Conversation,
+  ConversationList,
+  Me,
+  MessageList,
+  MessageView,
+  ModelInfo,
+  ModelList,
+  SessionInfo,
+  SessionList,
+} from "@assistant/api-client";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -17,7 +27,8 @@ async function read<T>(path: string): Promise<T | null> {
     headers: { cookie: (await cookies()).toString() },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (response.status === 401) return null;
+  // 400 and 404 mean a wrong address, such as a mistyped chat link.
+  if ([400, 401, 404].includes(response.status)) return null;
   if (!response.ok) throw new Error(`API answered ${response.status}`);
   return (await response.json()) as T;
 }
@@ -27,4 +38,17 @@ export const getMe = cache(() => read<Me>("/me"));
 
 export async function getSessions(): Promise<SessionInfo[]> {
   return (await read<SessionList>("/auth/sessions"))?.items ?? [];
+}
+
+export async function getModels(): Promise<ModelInfo[]> {
+  return (await read<ModelList>("/models"))?.items ?? [];
+}
+
+export async function getConversations(): Promise<Conversation[]> {
+  return (await read<ConversationList>("/conversations?limit=100"))?.items ?? [];
+}
+
+/** Null means it does not exist, or belongs to someone else. */
+export async function getMessages(id: string): Promise<MessageView[] | null> {
+  return (await read<MessageList>(`/conversations/${encodeURIComponent(id)}/messages`))?.items ?? null;
 }
