@@ -55,7 +55,7 @@ describe("streaming", () => {
     fetch.mockResolvedValueOnce(
       new Response(stream(START + block(2, "delta", { text: "Hi" }) + block(3, "completed", { finish_reason: "complete" }))),
     );
-    const end = await sendMessage("c1", { text: "x", model_id: "m" }, handlers);
+    const end = await sendMessage("c1", { text: "x", model_id: "m", use_news: false }, handlers);
     expect(end).toEqual({ status: "complete", cutShort: false });
     expect(text).toBe("Hi");
     expect(handlers.onStart).toHaveBeenCalledWith("g1");
@@ -115,7 +115,14 @@ describe("composer", () => {
     await userEvent.type(box, "one{Shift>}{Enter}{/Shift}two");
     expect(onSend).not.toHaveBeenCalled();
     await userEvent.type(box, "{Enter}");
-    expect(onSend).toHaveBeenCalledWith("one\ntwo");
+    expect(onSend).toHaveBeenCalledWith("one\ntwo", false);
+  });
+
+  it("asks for news only when chosen", async () => {
+    show();
+    await userEvent.click(screen.getByLabelText("News"));
+    await userEvent.type(screen.getByLabelText("Message"), "today?{Enter}");
+    expect(onSend).toHaveBeenCalledWith("today?", true);
   });
 
   it("does not send while a letter is being composed", async () => {

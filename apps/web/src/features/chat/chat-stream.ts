@@ -15,7 +15,7 @@ const RECONNECT_WAITS_MS = [500, 1000, 2000, 4000, 8000];
 
 export async function sendMessage(
   conversationId: string,
-  body: { text: string; model_id: string },
+  body: { text: string; model_id: string; use_news: boolean },
   handlers: StreamHandlers,
 ): Promise<StreamEnd> {
   const response = await request(`/conversations/${conversationId}/messages`, {

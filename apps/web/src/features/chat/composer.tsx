@@ -3,13 +3,14 @@
 import type { ModelInfo } from "@assistant/api-client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { useDictation } from "./voice";
 
 type Props = {
   models: ModelInfo[];
   modelId: string;
   onModel: (id: string) => void;
   busy: boolean;
-  onSend: (text: string) => void;
+  onSend: (text: string, useNews: boolean) => void;
   onStop: () => void;
 };
 
@@ -17,6 +18,9 @@ const MAX_HEIGHT_PX = 220;
 
 export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Props) {
   const [text, setText] = useState("");
+  const [useNews, setUseNews] = useState(false);
+  const [language, setLanguage] = useState("bn-BD");
+  const dictation = useDictation(language, (heard) => setText((old) => (old ? `${old} ${heard}` : heard)));
   const box = useRef<HTMLTextAreaElement>(null);
   const notice = models.find((model) => model.id === modelId)?.notice;
 
@@ -28,7 +32,7 @@ export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Pro
 
   function submit() {
     if (busy || !modelId || !text.trim()) return;
-    onSend(text.trim());
+    onSend(text.trim(), useNews);
     setText("");
   }
 
@@ -59,7 +63,7 @@ export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Pro
           onKeyDown={onKeyDown}
           className="resize-none bg-transparent px-1 outline-none"
         />
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             aria-label="AI model"
             value={modelId}
@@ -74,6 +78,25 @@ export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Pro
               </option>
             ))}
           </select>
+          <label className="flex items-center gap-1 text-sm text-muted">
+            <input type="checkbox" checked={useNews} onChange={(event) => setUseNews(event.target.checked)} /> News
+          </label>
+          <span className="flex items-center gap-1 text-sm text-muted">
+            <button type="button" aria-pressed={dictation.listening} onClick={dictation.toggle} className="underline">
+              {dictation.listening ? "Listening… stop" : "Speak"}
+            </button>
+            <select
+              aria-label="Voice language"
+              value={language}
+              disabled={dictation.listening}
+              onChange={(event) => setLanguage(event.target.value)}
+              className="bg-surface"
+            >
+              <option value="bn-BD">বাংলা</option>
+              <option value="en-US">English</option>
+            </select>
+          </span>
+          <span className="flex-1" />
           {busy ? (
             <Button look="quiet" onClick={onStop}>
               Stop
@@ -85,6 +108,11 @@ export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Pro
           )}
         </div>
       </form>
+      {dictation.problem && (
+        <p role="alert" className="text-sm text-danger">
+          {dictation.problem}
+        </p>
+      )}
       <p className="text-center text-sm text-muted">{notice ?? "AI can make mistakes. Check important facts."}</p>
     </div>
   );

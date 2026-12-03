@@ -505,6 +505,8 @@ export interface components {
             /** Format: uuid */
             model_id: string;
             text: string;
+            /** @description Adds today's headlines for the AI to use. */
+            use_news?: boolean;
         };
         SessionInfo: {
             /** Format: date-time */

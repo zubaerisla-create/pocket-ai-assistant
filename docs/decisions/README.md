@@ -21,3 +21,4 @@ Status of 1–12: **approved 3 December 2026**. 13–17 come from that approval.
 | 15 | Bangladesh only; other countries closed by default | Open to all | Terms and law reviewed first | Country check in Phase 2 | Asked in review |
 | 16 | "Pocket" is a temporary name, set in one config file on each side | Name in code | Easy rebrand | None | Asked in review |
 | 17 | Gemini stays a candidate until terms are confirmed | Assume it is fine | Legal risk | Backup must stay ready | Asked in review |
+| 18 | A free Gemini key runs without a budget | Budget for every key | Owner wants no cost while testing | No dollar limit if billing is turned on later | Changes 14 |

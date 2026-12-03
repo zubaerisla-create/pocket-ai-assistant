@@ -82,7 +82,7 @@ export function useChat(initialId: string | null, initial: MessageView[]) {
       .finally(finish);
   }, [initial, run, finish, changeLast]);
 
-  async function submit(text: string, modelId: string) {
+  async function submit(text: string, modelId: string, useNews: boolean) {
     setBusy(true);
     setProblem("");
     const before = messages;
@@ -96,7 +96,7 @@ export function useChat(initialId: string | null, initial: MessageView[]) {
         conversationId.current = (await post<Conversation>("/conversations")).id;
       }
       const id = conversationId.current;
-      await run((handlers) => sendMessage(id, { text, model_id: modelId }, handlers));
+      await run((handlers) => sendMessage(id, { text, model_id: modelId, use_news: useNews }, handlers));
       if (!initialId) window.history.replaceState(null, "", `/c/${id}`);
       router.refresh();
     } catch (error) {

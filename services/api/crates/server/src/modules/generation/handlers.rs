@@ -39,6 +39,9 @@ pub fn routes() -> Router<AppState> {
 pub struct SendRequest {
     text: String,
     model_id: Uuid,
+    /// Adds today's headlines for the AI to use.
+    #[serde(default)]
+    use_news: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -87,6 +90,7 @@ pub async fn send(
             user_id: user.id,
             conversation_id,
             text,
+            use_news: body.use_news,
             model_id: body.model_id,
             idempotency_key: key,
         })
