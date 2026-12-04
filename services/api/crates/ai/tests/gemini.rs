@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)] // Test code: a failed unwrap is a failed test.
 
 use ai::{
-    ChatEvent, ChatProvider, ChatRequest, Finish, Message, ProviderError, Role, Usage,
-    gemini::Gemini,
+    ChatEvent, ChatProvider, ChatRequest, Finish, Message, ProviderError, Role, SpeechProvider,
+    Usage, gemini::Gemini,
 };
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -166,5 +166,29 @@ async fn http_errors_are_sorted() {
     ] {
         let server = server(ResponseTemplate::new(status)).await;
         assert_eq!(run(&server).await.unwrap_err(), expected);
+    }
+}
+
+#[tokio::test]
+async fn makes_speech_and_rejects_other_formats() {
+    for (mime, expected) in [
+        ("audio/wav", Ok("UklGRg==".to_owned())),
+        ("audio/l16", Err(ProviderError::Protocol)),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(
+                "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent",
+            ))
+            .and(header("x-goog-api-key", "test-key"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"candidates": [
+                    {"content": {"parts": [{"inlineData": {"mimeType": mime, "data": "UklGRg=="}}]}}
+                ]})),
+            )
+            .mount(&server)
+            .await;
+        let gemini = Gemini::with_base_url(&"test-key".into(), &server.uri()).unwrap();
+        assert_eq!(gemini.speak("hi").await, expected);
     }
 }

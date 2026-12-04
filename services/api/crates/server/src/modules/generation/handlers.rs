@@ -39,7 +39,7 @@ pub fn routes() -> Router<AppState> {
 pub struct SendRequest {
     text: String,
     model_id: Uuid,
-    /// Adds today's headlines for the AI to use.
+    /// Searches the internet for the AI, or adds today's headlines.
     #[serde(default)]
     use_news: bool,
 }

@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    ChatEvent, ChatProvider, ChatRequest, ChatStream, Finish, ProviderError, Role, Usage,
-    sse::Decoder,
+    ChatEvent, ChatProvider, ChatRequest, ChatStream, Finish, ProviderError, Role, SpeechProvider,
+    Usage, sse::Decoder,
 };
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com";
@@ -43,6 +43,41 @@ impl Gemini {
             key,
             base_url: base_url.to_owned(),
         })
+    }
+}
+
+const SPEECH_MODEL: &str = "gemini-3.8-flash-lite-tts";
+const SPEECH_VOICE: &str = "Kore";
+
+#[async_trait]
+impl SpeechProvider for Gemini {
+    async fn speak(&self, text: &str) -> Result<String, ProviderError> {
+        let response = self
+            .client
+            .post(format!(
+                "{}/v1beta/models/{SPEECH_MODEL}:generateContent",
+                self.base_url
+            ))
+            .header("x-goog-api-key", self.key.clone())
+            .json(&json!({
+                "contents": [{"parts": [{"text": text}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": SPEECH_VOICE}}},
+                },
+            }))
+            .send()
+            .await
+            .map_err(|_| ProviderError::Unavailable)?;
+        if !response.status().is_success() {
+            return Err(status_error(response.status()));
+        }
+        let body: Value = response.json().await.map_err(|_| ProviderError::Protocol)?;
+        let audio = &body["candidates"][0]["content"]["parts"][0]["inlineData"];
+        match (audio["mimeType"].as_str(), audio["data"].as_str()) {
+            (Some("audio/wav"), Some(data)) => Ok(data.to_owned()),
+            _ => Err(ProviderError::Protocol),
+        }
     }
 }
 

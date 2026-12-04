@@ -17,5 +17,9 @@ services:
     mem_limit: 384m
   nginx:
     mem_limit: 64m
+  piper:
+    image: pocket-piper:${IMAGE_TAG}
+    build: !reset null
+    pull_policy: never
   mailpit:
     profiles: [local]

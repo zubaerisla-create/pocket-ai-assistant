@@ -104,9 +104,22 @@ it("makes dangerous AI text harmless", () => {
 describe("composer", () => {
   const onSend = vi.fn();
   const onStop = vi.fn();
+  const onInternet = vi.fn();
   const models = [{ id: "m", name: "Lite", provider: "Google", notice: "Test only." }];
   const show = (busy = false) =>
-    render(<Composer models={models} modelId="m" onModel={vi.fn()} busy={busy} onSend={onSend} onStop={onStop} />);
+    render(
+      <Composer
+        models={models}
+        modelId="m"
+        onModel={vi.fn()}
+        busy={busy}
+        useInternet={false}
+        onInternet={onInternet}
+        onSend={onSend}
+        onStop={onStop}
+        onLive={vi.fn()}
+      />,
+    );
   beforeEach(() => vi.clearAllMocks());
 
   it("sends on Enter and adds a line on Shift+Enter", async () => {
@@ -115,14 +128,14 @@ describe("composer", () => {
     await userEvent.type(box, "one{Shift>}{Enter}{/Shift}two");
     expect(onSend).not.toHaveBeenCalled();
     await userEvent.type(box, "{Enter}");
-    expect(onSend).toHaveBeenCalledWith("one\ntwo", false);
+    expect(onSend).toHaveBeenCalledWith("one\ntwo");
   });
 
-  it("asks for news only when chosen", async () => {
+  it("uses the internet only when chosen", async () => {
     show();
-    await userEvent.click(screen.getByLabelText("News"));
-    await userEvent.type(screen.getByLabelText("Message"), "today?{Enter}");
-    expect(onSend).toHaveBeenCalledWith("today?", true);
+    expect(onInternet).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByLabelText("Internet"));
+    expect(onInternet).toHaveBeenCalledWith(true);
   });
 
   it("does not send while a letter is being composed", async () => {

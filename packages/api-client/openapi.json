@@ -745,6 +745,119 @@
         }
       }
     },
+    "/api/v1/speech": {
+      "post": {
+        "tags": [
+          "speech"
+        ],
+        "operationId": "speak",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Speech"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speech/heard": {
+      "post": {
+        "tags": [
+          "speech"
+        ],
+        "operationId": "hear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HearRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeardText"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speech/settings": {
+      "get": {
+        "tags": [
+          "speech"
+        ],
+        "operationId": "voice",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -968,6 +1081,34 @@
         "enum": [
           "ok"
         ]
+      },
+      "HearRequest": {
+        "type": "object",
+        "required": [
+          "audio",
+          "language"
+        ],
+        "properties": {
+          "audio": {
+            "type": "string",
+            "description": "Recorded sound in base64."
+          },
+          "language": {
+            "type": "string",
+            "description": "\"bn\" or \"en\"."
+          }
+        }
+      },
+      "HeardText": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
       },
       "LinkRequest": {
         "type": "object",
@@ -1210,7 +1351,7 @@
           },
           "use_news": {
             "type": "boolean",
-            "description": "Adds today's headlines for the AI to use."
+            "description": "Searches the internet for the AI, or adds today's headlines."
           }
         }
       },
@@ -1261,6 +1402,29 @@
           }
         }
       },
+      "Speech": {
+        "type": "object",
+        "required": [
+          "audio"
+        ],
+        "properties": {
+          "audio": {
+            "type": "string",
+            "description": "A WAV file in base64."
+          }
+        }
+      },
+      "SpeechRequest": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "UpdateMeRequest": {
         "type": "object",
         "required": [
@@ -1269,6 +1433,18 @@
         "properties": {
           "display_name": {
             "type": "string"
+          }
+        }
+      },
+      "VoiceSettings": {
+        "type": "object",
+        "required": [
+          "hears"
+        ],
+        "properties": {
+          "hears": {
+            "type": "boolean",
+            "description": "This server can turn speech into text, so the browser need not."
           }
         }
       }

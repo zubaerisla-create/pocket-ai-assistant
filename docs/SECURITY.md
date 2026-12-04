@@ -92,3 +92,10 @@ All limits are settings. All must pass before a call.
 ## News and voice
 - News comes from five fixed public feeds. People cannot choose the addresses. Headlines are untrusted text. Check each site's terms before public launch.
 - Voice typing runs in the browser. Chrome sends the sound to Google.
+- Reading aloud sends the answer text to Gemini, unless our own Piper voice is on. Gemini works only with a free key, because the budget does not count speech yet. Otherwise the browser's own voice is used.
+
+## AI on our own machine
+- Ollama, SearXNG, Whisper and Piper have no open ports. Only the API reaches them.
+- With Internet chosen, the question goes to public search engines through SearXNG. Results are untrusted text. Only titles and short summaries are read; pages are never opened.
+- Whisper is off by default, so Chrome turns speech into text. When it is on, recorded speech is not saved by us.
+- When Piper is on, it speaks instead of Gemini.

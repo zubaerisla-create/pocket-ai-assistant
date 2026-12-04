@@ -585,3 +585,83 @@ async fn deleting_the_account_erases_chats(pool: PgPool) {
     .unwrap();
     assert_eq!(left, (0, 0, 1));
 }
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn speech_needs_a_login_a_real_text_and_a_provider(pool: PgPool) {
+    struct Voice;
+    #[async_trait::async_trait]
+    impl ai::SpeechProvider for Voice {
+        async fn speak(&self, text: &str) -> Result<String, ai::ProviderError> {
+            if text == "busy" {
+                return Err(ai::ProviderError::RateLimited);
+            }
+            Ok("UklGRg==".to_owned())
+        }
+    }
+    let mut site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let hello = json!({"text": "hello"});
+    let (status, _) = site.json(&user, "POST", "/speech", hello.clone()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    site.state.speech = Some(Arc::new(Voice));
+    site.app = app::router(site.state.clone(), Duration::from_secs(20));
+    let (status, body) = site.json(&user, "POST", "/speech", hello.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["audio"], "UklGRg==");
+    let (status, _) = site
+        .json(&user, "POST", "/speech", json!({"text": "busy"}))
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let long = json!({"text": "x".repeat(401)});
+    let (status, _) = site.json(&user, "POST", "/speech", long).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let stranger = User {
+        id: user.id,
+        token: "wrong".into(),
+    };
+    let (status, _) = site.json(&stranger, "POST", "/speech", hello).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn hearing_needs_sound_a_known_language_and_a_provider(pool: PgPool) {
+    struct Ear;
+    #[async_trait::async_trait]
+    impl ai::HearingProvider for Ear {
+        async fn hear(&self, audio: Vec<u8>, language: &str) -> Result<String, ai::ProviderError> {
+            Ok(format!("{language} {}", audio.len()))
+        }
+    }
+    let mut site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let good = json!({"audio": "QUJD", "language": "bn"});
+    let (status, _) = site
+        .json(&user, "POST", "/speech/heard", good.clone())
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let (_, body) = site
+        .json(&user, "GET", "/speech/settings", Value::Null)
+        .await;
+    assert_eq!(body["hears"], false);
+
+    site.state.hearing = Some(Arc::new(Ear));
+    site.app = app::router(site.state.clone(), Duration::from_secs(20));
+    let (status, body) = site
+        .json(&user, "POST", "/speech/heard", good.clone())
+        .await;
+    assert_eq!((status, &body["text"]), (StatusCode::OK, &json!("bn 3")));
+    for bad in [
+        json!({"audio": "!", "language": "bn"}),
+        json!({"audio": "QUJD", "language": "xx"}),
+    ] {
+        let (status, _) = site.json(&user, "POST", "/speech/heard", bad).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let stranger = User {
+        id: user.id,
+        token: "wrong".to_owned(),
+    };
+    let (status, _) = site.json(&stranger, "POST", "/speech/heard", good).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

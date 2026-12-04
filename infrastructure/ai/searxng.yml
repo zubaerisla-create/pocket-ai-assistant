@@ -1,0 +1,5 @@
+# The secret comes from SEARXNG_SECRET.
+use_default_settings: true
+general: { instance_name: search }
+search: { formats: [html, json], safe_search: 1 }
+server: { limiter: false, image_proxy: false }

@@ -10,15 +10,18 @@ type Props = {
   modelId: string;
   onModel: (id: string) => void;
   busy: boolean;
-  onSend: (text: string, useNews: boolean) => void;
+  useInternet: boolean;
+  onInternet: (on: boolean) => void;
+  onSend: (text: string) => void;
   onStop: () => void;
+  onLive: () => void;
 };
 
 const MAX_HEIGHT_PX = 220;
 
-export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Props) {
+export function Composer(props: Props) {
+  const { models, modelId, onModel, busy, useInternet, onInternet, onSend, onStop, onLive } = props;
   const [text, setText] = useState("");
-  const [useNews, setUseNews] = useState(false);
   const [language, setLanguage] = useState("bn-BD");
   const dictation = useDictation(language, (heard) => setText((old) => (old ? `${old} ${heard}` : heard)));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -32,7 +35,7 @@ export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Pro
 
   function submit() {
     if (busy || !modelId || !text.trim()) return;
-    onSend(text.trim(), useNews);
+    onSend(text.trim());
     setText("");
   }
 
@@ -79,7 +82,7 @@ export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Pro
             ))}
           </select>
           <label className="flex items-center gap-1 text-sm text-muted">
-            <input type="checkbox" checked={useNews} onChange={(event) => setUseNews(event.target.checked)} /> News
+            <input type="checkbox" checked={useInternet} onChange={(event) => onInternet(event.target.checked)} /> Internet
           </label>
           <span className="flex items-center gap-1 text-sm text-muted">
             <button type="button" aria-pressed={dictation.listening} onClick={dictation.toggle} className="underline">
@@ -96,6 +99,14 @@ export function Composer({ models, modelId, onModel, busy, onSend, onStop }: Pro
               <option value="en-US">English</option>
             </select>
           </span>
+          <button
+            type="button"
+            disabled={busy || !modelId}
+            onClick={onLive}
+            className="text-sm text-muted underline disabled:opacity-45"
+          >
+            Live talk
+          </button>
           <span className="flex-1" />
           {busy ? (
             <Button look="quiet" onClick={onStop}>

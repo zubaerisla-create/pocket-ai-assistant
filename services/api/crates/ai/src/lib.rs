@@ -3,6 +3,7 @@
 
 pub mod fake;
 pub mod gemini;
+pub mod local;
 mod sse;
 
 use async_trait::async_trait;
@@ -82,4 +83,16 @@ pub type ChatStream = BoxStream<'static, Result<ChatEvent, ProviderError>>;
 pub trait ChatProvider: Send + Sync {
     /// A good stream ends with exactly one `Finished`.
     async fn stream(&self, request: ChatRequest) -> Result<ChatStream, ProviderError>;
+}
+
+#[async_trait]
+pub trait SpeechProvider: Send + Sync {
+    /// Returns a WAV file in base64.
+    async fn speak(&self, text: &str) -> Result<String, ProviderError>;
+}
+
+#[async_trait]
+pub trait HearingProvider: Send + Sync {
+    /// Turns recorded sound into text. `language` is a code such as "bn".
+    async fn hear(&self, audio: Vec<u8>, language: &str) -> Result<String, ProviderError>;
 }

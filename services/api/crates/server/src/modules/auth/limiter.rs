@@ -24,6 +24,10 @@ impl Rule {
     pub const EMAIL_LINK: Self = Self::new("email-link", 3, 60);
     pub const EMAIL_LINK_IP: Self = Self::new("email-link-ip", 20, 60);
     pub const SEND_MESSAGE: Self = Self::new("send-message", 20, 1);
+    pub const SPEECH: Self = Self::new("speech", 20, 1);
+    pub const SPEECH_DAY: Self = Self::new("speech-day", 300, 24 * 60);
+    pub const HEARING: Self = Self::new("hearing", 20, 1);
+    pub const HEARING_DAY: Self = Self::new("hearing-day", 500, 24 * 60);
     pub const PASSWORD_CHECK: Self = Self::new("password-check", 10, 15);
 
     const fn new(name: &'static str, max: u32, minutes: u32) -> Self {

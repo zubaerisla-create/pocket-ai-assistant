@@ -87,9 +87,23 @@ pub struct AiConfig {
     pub gemini_key: Option<SecretString>,
     /// On the free tier Google may read prompts, so people are warned.
     pub gemini_paid: bool,
+    pub local: LocalAi,
     /// A pretend AI for local work.
     pub fake: bool,
     pub budget: Budget,
+}
+
+/// Addresses of AI on our own machine. Empty ones are off.
+#[derive(Debug, Default)]
+pub struct LocalAi {
+    /// Ollama's address, and the name of its model.
+    pub chat: Option<(String, String)>,
+    /// `SearXNG`.
+    pub search_url: Option<String>,
+    /// Piper, which speaks.
+    pub speech_url: Option<String>,
+    /// whisper.cpp, which hears.
+    pub hearing_url: Option<String>,
 }
 
 /// Whole-site limits. Zero means no paid calls.
@@ -150,6 +164,16 @@ impl Config {
             ai: AiConfig {
                 gemini_key: get("GEMINI_API_KEY").map(SecretString::from),
                 gemini_paid: parse("GEMINI_PAID", get("GEMINI_PAID"), false)?,
+                local: LocalAi {
+                    chat: match (get("LOCAL_AI_MODEL"), address("LOCAL_AI_URL", &get)?) {
+                        (Some(model), Some(url)) => Some((url, model)),
+                        (Some(_), None) => return Err(ConfigError::Missing("LOCAL_AI_URL")),
+                        (None, _) => None,
+                    },
+                    search_url: address("SEARCH_URL", &get)?,
+                    speech_url: address("SPEECH_URL", &get)?,
+                    hearing_url: address("HEARING_URL", &get)?,
+                },
                 fake: parse("AI_FAKE", get("AI_FAKE"), false)?,
                 budget: Budget {
                     daily_micros: dollars("AI_DAILY_BUDGET_USD", get("AI_DAILY_BUDGET_USD"))?,
@@ -217,6 +241,19 @@ fn dollars(name: &'static str, value: Option<String>) -> Result<i64, ConfigError
     // In range, so nothing is lost.
     #[allow(clippy::cast_possible_truncation)]
     Ok((amount * 1_000_000.0).round() as i64)
+}
+
+fn address(
+    name: &'static str,
+    get: &impl Fn(&str) -> Option<String>,
+) -> Result<Option<String>, ConfigError> {
+    let Some(value) = get(name) else {
+        return Ok(None);
+    };
+    match url::Url::parse(&value) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") => Ok(Some(value)),
+        _ => Err(ConfigError::Invalid(name)),
+    }
 }
 
 fn origin(value: Option<String>) -> Result<String, ConfigError> {
@@ -345,6 +382,19 @@ mod tests {
     }
 
     #[test]
+    fn local_ai_needs_both_settings() {
+        let db = ("DATABASE_URL", "postgres://x");
+        let model = ("LOCAL_AI_MODEL", "m");
+        assert!(load(&[db]).unwrap().ai.local.chat.is_none());
+        assert!(load(&[db, model]).is_err());
+        let set = load(&[db, model, ("LOCAL_AI_URL", "http://ollama:11434")]).unwrap();
+        assert_eq!(
+            set.ai.local.chat,
+            Some(("http://ollama:11434".into(), "m".into()))
+        );
+    }
+
+    #[test]
     fn requires_a_database() {
         let missing = ConfigError::Missing("DATABASE_URL");
         assert_eq!(load(&[]).unwrap_err(), missing);
@@ -358,6 +408,7 @@ mod tests {
             ("AI_DAILY_BUDGET_USD", "-1"),
             ("AI_MONTHLY_BUDGET_USD", "NaN"),
             ("PUBLIC_URL", "ftp://x"),
+            ("SEARCH_URL", "nope"),
             ("ALLOWED_COUNTRIES", "Bangladesh"),
             ("DATABASE_MAX_CONNECTIONS", "0"),
             ("LOG_FORMAT", "xml"),

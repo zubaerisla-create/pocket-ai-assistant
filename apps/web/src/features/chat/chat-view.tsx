@@ -3,9 +3,11 @@
 import type { MessageView, ModelInfo } from "@assistant/api-client";
 import { useEffect, useRef, useState } from "react";
 import { Composer } from "./composer";
+import { LivePanel } from "./live-panel";
 import { Markdown } from "./markdown";
+import { Speaker } from "./speaker";
 import { useChat, type ChatMessage } from "./use-chat";
-import { speak } from "./voice";
+import { useLive } from "./use-live";
 
 const EXAMPLES = ["Plan my week", "Explain an idea simply", "Help me write an email"];
 const NEAR_BOTTOM_PX = 80;
@@ -15,6 +17,7 @@ type Props = { conversationId: string | null; initial: MessageView[]; models: Mo
 export function ChatView({ conversationId, initial, models }: Props) {
   const chat = useChat(conversationId, initial);
   const [modelId, setModelId] = useState(models[0]?.id ?? "");
+  const [useInternet, setUseInternet] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
 
@@ -22,10 +25,12 @@ export function ChatView({ conversationId, initial, models }: Props) {
     if (follow) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [chat.messages, follow]);
 
-  function send(text: string, useNews = false) {
+  function send(text: string) {
     setFollow(true);
-    void chat.submit(text, modelId, useNews);
+    void chat.submit(text, modelId, useInternet);
   }
+
+  const live = useLive(chat.messages.at(-1), chat.busy, send, chat.stop);
 
   const composer = (
     <>
@@ -34,14 +39,26 @@ export function ChatView({ conversationId, initial, models }: Props) {
           {chat.problem}
         </p>
       )}
-      <Composer
-        models={models}
-        modelId={modelId}
-        onModel={setModelId}
-        busy={chat.busy}
-        onSend={send}
-        onStop={chat.stop}
-      />
+      {live.problem && (
+        <p role="alert" className="pb-2 text-sm text-danger">
+          {live.problem}
+        </p>
+      )}
+      {live.phase === "off" ? (
+        <Composer
+          models={models}
+          modelId={modelId}
+          onModel={setModelId}
+          busy={chat.busy}
+          useInternet={useInternet}
+          onInternet={setUseInternet}
+          onSend={send}
+          onStop={chat.stop}
+          onLive={live.start}
+        />
+      ) : (
+        <LivePanel live={live} />
+      )}
     </>
   );
 
@@ -137,20 +154,20 @@ function Message({ message }: { message: ChatMessage }) {
 function ListenButton({ text }: { text: string }) {
   const [speaking, setSpeaking] = useState(false);
   const [problem, setProblem] = useState("");
+  const speaker = useRef<Speaker | null>(null);
+
+  useEffect(() => () => speaker.current?.close(), []);
 
   function toggle() {
+    speaker.current?.close();
     if (speaking) {
-      speechSynthesis.cancel();
       setSpeaking(false);
       return;
     }
-    if (!("speechSynthesis" in window)) {
-      setProblem("This browser cannot read aloud.");
-      return;
-    }
-    const failed = speak(text, () => setSpeaking(false));
-    setProblem(failed);
-    setSpeaking(!failed);
+    setProblem("");
+    speaker.current = new Speaker(() => setSpeaking(false), setProblem);
+    speaker.current.unlock();
+    setSpeaking(speaker.current.say(text));
   }
 
   return (
