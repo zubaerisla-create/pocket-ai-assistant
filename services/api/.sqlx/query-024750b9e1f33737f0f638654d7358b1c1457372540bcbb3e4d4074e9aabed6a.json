@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plans SET daily_request_limit = $1, daily_token_limit = $2 WHERE code = 'free'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "024750b9e1f33737f0f638654d7358b1c1457372540bcbb3e4d4074e9aabed6a"
+}

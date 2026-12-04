@@ -82,6 +82,22 @@ impl Knowledge {
         Ok(memory)
     }
 
+    /// Saves a fact unless the same one is there. True when it was new.
+    pub async fn remember_once(&self, user_id: Uuid, text: &str) -> Result<bool, ApiError> {
+        let known = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM memories
+                              WHERE user_id = $1 AND lower(text) = lower($2)) AS "known!""#,
+            user_id,
+            text
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if known {
+            return Ok(false);
+        }
+        self.remember(user_id, text).await.map(|_| true)
+    }
+
     pub async fn forget(&self, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
         let done = sqlx::query!(
             "DELETE FROM memories WHERE id = $1 AND user_id = $2",
@@ -202,16 +218,12 @@ impl Knowledge {
         .await?;
         Ok(memories
             .into_iter()
-            .map(|row| Known {
-                label: "Your memory".to_owned(),
-                text: row.text,
-                embedding: row.embedding,
-            })
-            .chain(chunks.into_iter().map(|row| Known {
-                label: row.title,
-                text: row.text,
-                embedding: row.embedding,
-            }))
+            .map(|row| Known::yours("Your memory".to_owned(), "memory", row.text, row.embedding))
+            .chain(
+                chunks
+                    .into_iter()
+                    .map(|row| Known::yours(row.title, "your document", row.text, row.embedding)),
+            )
             .collect())
     }
 

@@ -9,6 +9,9 @@ import { followAnswer, sendMessage, stopAnswer, type StreamEnd, type StreamHandl
 export type ChatMessage = Pick<MessageView, "id" | "role" | "text" | "status"> & {
   note?: string;
   activity?: Activity | null;
+  rating?: number | null;
+  /** False until the server gave the answer its id. */
+  saved?: boolean;
 };
 
 /** A step with the same id replaces the older one. */
@@ -54,8 +57,9 @@ export function useChat(initialId: string | null, initial: MessageView[]) {
   const run = useCallback(
     async (start: (handlers: StreamHandlers) => Promise<StreamEnd>) => {
       const end = await start({
-        onStart: (id) => {
+        onStart: (id, answerId) => {
           generationId.current = id;
+          if (answerId) changeLast((last) => ({ ...last, id: answerId, saved: true }));
           if (stopWanted.current) void stopAnswer(id).catch(() => undefined);
         },
         onStep: (step) => changeLast((last) => ({ ...last, activity: withStep(last.activity, step) })),
@@ -104,8 +108,8 @@ export function useChat(initialId: string | null, initial: MessageView[]) {
     const before = messages;
     setMessages([
       ...before,
-      { id: crypto.randomUUID(), role: "user", text, status: "complete" },
-      { id: crypto.randomUUID(), role: "assistant", text: "", status: "running" },
+      { id: crypto.randomUUID(), role: "user", text, status: "complete", saved: false },
+      { id: crypto.randomUUID(), role: "assistant", text: "", status: "running", saved: false },
     ]);
     try {
       if (!conversationId.current) {

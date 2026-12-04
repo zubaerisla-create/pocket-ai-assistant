@@ -49,7 +49,32 @@ Each row says which phase builds it.
 | `POST /generations/{id}/cancel` | Stop; safe to repeat | 3 |
 | `GET`, `POST /memories`, `DELETE /memories/{id}` | Facts the assistant remembers | 7 |
 | `GET`, `POST /documents`, `DELETE /documents/{id}` | Text the assistant answers from | 7 |
+| `POST /messages/{id}/rating` | 1 good, -1 bad, 0 none. Bad learned answers are not reused | 7 |
+| `GET`, `POST /keys`, `DELETE /keys/{id}` | Keys for other apps; the key is shown once | 7 |
+| `GET /openai/models`, `POST /openai/chat/completions` | OpenAI's format, with `Authorization: Bearer pk_…`; no cookies | 7 |
+| `GET /admin/overview`, `GET /admin/users`, `PATCH /admin/users/{id}` | Admins only; others get 404 | 7 |
+| `GET`, `PUT /admin/plan` | Default daily question and token limits | 7 |
+| `GET /admin/learned`, `DELETE /admin/learned/{id}` | Answers the assistant learned | 7 |
 | `/devices`, `WS /realtime` | Designed in their phase | 8 |
+
+## Limits
+Each person has a daily question limit and a daily token limit: their own, set by an admin, or
+the plan's. Days start at midnight UTC. Tokens are held for an answer when it starts and settled
+with the real count when it ends. An answer that fails before saying anything does not count.
+
+## Other apps
+Make a key in Settings. Tools made for OpenAI work with base address `<site>/api/v1/openai`,
+model `pocket` and that key. Research, memory, learning and limits work as in the app; chats
+made this way are not listed in the app. `"stream": true` sends OpenAI's chunks and `[DONE]`.
+Without it, the reply starts at once and sends spaces while waiting, so a slow local AI does not
+hit the request time limit; JSON readers skip them. `"web_search": true` always searches.
+
+## Learning
+Lasting facts a person states about themselves ("My name is…", "ami Dhakay thaki") go to their
+own memory. Answers researched on the internet that pass the check are kept for everyone, never
+when they used someone's memory or files. The same question in the same language gets the kept
+answer at once; a similar one gets it as evidence. Answers about now are kept for 6 hours,
+others for 60 days. A thumbs down stops reuse until thumbs up outnumber it.
 
 ## Sending a message
 ```json

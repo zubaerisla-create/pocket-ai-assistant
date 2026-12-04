@@ -58,7 +58,7 @@ describe("streaming", () => {
     const end = await sendMessage("c1", { text: "x", model_id: "m", use_news: false }, handlers);
     expect(end).toEqual({ status: "complete", cutShort: false });
     expect(text).toBe("Hi");
-    expect(handlers.onStart).toHaveBeenCalledWith("g1");
+    expect(handlers.onStart).toHaveBeenCalledWith("g1", undefined);
     expect(fetch.mock.calls[1]?.[1]?.headers).toHaveProperty("Idempotency-Key");
   });
 

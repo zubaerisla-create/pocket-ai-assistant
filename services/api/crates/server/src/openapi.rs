@@ -4,10 +4,11 @@ use crate::{
     error::ErrorBody,
     http::health,
     modules::{
-        auth::handlers as auth, catalog::handlers as catalog,
-        conversations::handlers as conversations, generation::handlers as generation,
-        knowledge::handlers as knowledge, research::Step, speech::handlers as speech,
-        usage::handlers as usage, users::handlers as users,
+        admin, auth::handlers as auth, catalog::handlers as catalog,
+        conversations::handlers as conversations, generation::handlers as generation, keys,
+        keys::openai, knowledge::handlers as knowledge, learning::handlers as learning,
+        research::Step, speech::handlers as speech, usage::handlers as usage,
+        users::handlers as users,
     },
 };
 
@@ -50,7 +51,20 @@ use crate::{
         knowledge::remove_document,
         speech::speak,
         speech::hear,
-        speech::voice
+        speech::voice,
+        learning::rate,
+        keys::list_keys,
+        keys::create_key,
+        keys::revoke_key,
+        openai::openai_models,
+        openai::chat_completions,
+        admin::overview,
+        admin::users,
+        admin::update_user,
+        admin::plan,
+        admin::update_plan,
+        admin::learned,
+        admin::forget_learned
     ),
     components(schemas(ErrorBody, Step))
 )]

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT daily_request_limit, daily_token_limit FROM plans WHERE code = 'free'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "daily_request_limit",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "daily_request_limit"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "daily_token_limit",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "daily_token_limit"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "4ee7297d8402e798996dfb93762d0732015d655ed9e7a6679c24cc74621dbcbd"
+}

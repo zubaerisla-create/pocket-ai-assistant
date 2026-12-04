@@ -30,6 +30,8 @@ pub struct MessageView {
     /// What the assistant did for this answer, and its sources.
     #[schema(value_type = Option<Activity>)]
     pub activity: Option<sqlx::types::Json<Activity>>,
+    /// The person's rating of an answer: 1 good, -1 bad.
+    pub rating: Option<i16>,
 }
 
 /// One message on the path from the start of the chat.
@@ -45,10 +47,21 @@ pub fn parts(text: &str) -> Value {
 }
 
 pub async fn create(pool: &PgPool, user_id: Uuid) -> Result<Conversation, ApiError> {
+    create_for(pool, user_id, false).await
+}
+
+/// `via_api`: made through a key; not listed in the app.
+pub async fn create_for(
+    pool: &PgPool,
+    user_id: Uuid,
+    via_api: bool,
+) -> Result<Conversation, ApiError> {
     Ok(sqlx::query_as!(
         Conversation,
-        "INSERT INTO conversations (user_id) VALUES ($1) RETURNING id, title, last_message_at",
-        user_id
+        "INSERT INTO conversations (user_id, via_api) VALUES ($1, $2)
+         RETURNING id, title, last_message_at",
+        user_id,
+        via_api
     )
     .fetch_one(pool)
     .await?)
@@ -65,7 +78,7 @@ pub async fn list(
         Conversation,
         "SELECT id, title, last_message_at FROM conversations
          WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL
-           AND active_leaf_id IS NOT NULL
+           AND active_leaf_id IS NOT NULL AND NOT via_api
            AND ($2::timestamptz IS NULL OR (last_message_at, id) < ($2, $3::uuid))
          ORDER BY last_message_at DESC, id DESC LIMIT $4",
         user_id,
@@ -109,9 +122,11 @@ pub async fn messages(
            SELECT path.id AS "id!", role AS "role!", search_text AS "text!",
                   path.status AS "status!", g.id AS "generation_id?",
                   path.created_at AS "created_at!",
-                  path.activity AS "activity: sqlx::types::Json<Activity>"
+                  path.activity AS "activity: sqlx::types::Json<Activity>",
+                  r.rating AS "rating?"
            FROM path
            LEFT JOIN generations g ON g.assistant_message_id = path.id AND g.status = 'running'
+           LEFT JOIN answer_ratings r ON r.message_id = path.id
            WHERE path.deleted_at IS NULL
            ORDER BY depth DESC"#,
         id

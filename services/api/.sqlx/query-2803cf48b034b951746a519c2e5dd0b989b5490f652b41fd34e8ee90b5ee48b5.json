@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO learned_answers (message_id, question, answer, sources, language,\n                 needs_fresh)\n             VALUES ($1, $2, $3, $4, $5, $6)\n             ON CONFLICT (message_id) DO NOTHING RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "learned_answers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2803cf48b034b951746a519c2e5dd0b989b5490f652b41fd34e8ee90b5ee48b5"
+}

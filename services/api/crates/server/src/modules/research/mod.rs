@@ -20,7 +20,8 @@ use self::{page::Reader, router::Plan, verify::Evidence};
 use crate::modules::search::{Hit, Search};
 
 const PAGES_TO_READ: usize = 4;
-const PAGE_TIME: Duration = Duration::from_secs(8);
+/// Slow sites hold up the answer; their search summary is used instead.
+const PAGE_TIME: Duration = Duration::from_secs(6);
 const CHUNKS_PER_PAGE: usize = 12;
 const PIECES_PER_SOURCE: usize = 2;
 const EMBED_TIME: Duration = Duration::from_secs(25);
@@ -107,12 +108,29 @@ pub trait Report: Sync {
     fn sources(&self, sources: Vec<SourceRef>);
 }
 
-/// Something the person saved earlier.
+/// Something the person saved earlier, or something the assistant learned.
 pub struct Known {
     /// Such as "Your memory" or a document's title.
     pub label: String,
+    /// Such as "memory", "your document" or "earlier research".
+    pub site: String,
+    /// The person's own: never shared, never kept for others.
+    pub yours: bool,
     pub text: String,
     pub embedding: Option<Vec<f32>>,
+}
+
+impl Known {
+    #[must_use]
+    pub fn yours(label: String, site: &str, text: String, embedding: Option<Vec<f32>>) -> Self {
+        Self {
+            label,
+            site: site.to_owned(),
+            yours: true,
+            text,
+            embedding,
+        }
+    }
 }
 
 pub struct Request<'a> {
@@ -463,17 +481,13 @@ fn add_known(known: Vec<Known>, origins: &mut Vec<Origin>, passages: &mut Vec<Pa
             Some(at) => at,
             None => {
                 origins.push(Origin {
-                    site: if item.label == "Your memory" {
-                        "memory".to_owned()
-                    } else {
-                        "your document".to_owned()
-                    },
+                    site: item.site,
                     title: item.label,
                     url: None,
                     published: None,
                     quality: LOCAL_TRUST,
                     trust: LOCAL_TRUST,
-                    yours: true,
+                    yours: item.yours,
                 });
                 origins.len() - 1
             }
@@ -738,11 +752,12 @@ mod tests {
                 Request {
                     question: "What is the dollar rate today?",
                     plan: plan(true),
-                    known: vec![Known {
-                        label: "Your memory".into(),
-                        text: "I get paid in dollars, so the dollar rate matters to me.".into(),
-                        embedding: None,
-                    }],
+                    known: vec![Known::yours(
+                        "Your memory".into(),
+                        "memory",
+                        "I get paid in dollars, so the dollar rate matters to me.".into(),
+                        None,
+                    )],
                     budget_bytes: 4000,
                     today: NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(),
                 },

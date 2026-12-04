@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, question, answer, language, embedding,\n                      sources AS \"sources: Json<Vec<SourceRef>>\"\n               FROM learned_answers\n               WHERE bad <= good AND ($1 = false OR needs_fresh)\n                 AND created_at > now() - CASE WHEN needs_fresh\n                     THEN make_interval(hours => $2) ELSE make_interval(days => $3) END\n               ORDER BY created_at DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "learned_answers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "question",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "learned_answers",
+            "name": "question"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "answer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "learned_answers",
+            "name": "answer"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "learned_answers",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "embedding",
+        "type_info": "Float4Array",
+        "origin": {
+          "Table": {
+            "table": "learned_answers",
+            "name": "embedding"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sources: Json<Vec<SourceRef>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "learned_answers",
+            "name": "sources"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Int4",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "21279c266d19329de43f406b1eee7624d74011f4262170803aa9de55bd8ee293"
+}

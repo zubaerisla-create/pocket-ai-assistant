@@ -10,7 +10,7 @@ export class ApiFailure extends Error {
   }
 }
 
-type Method = "POST" | "PATCH" | "DELETE";
+type Method = "POST" | "PUT" | "PATCH" | "DELETE";
 type Options = { body?: unknown; loggedIn?: boolean };
 
 /** Sends a change to the API. `loggedIn` adds the CSRF token. */

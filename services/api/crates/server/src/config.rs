@@ -91,6 +91,8 @@ pub struct AiConfig {
     /// A pretend AI for local work.
     pub fake: bool,
     pub budget: Budget,
+    /// Who made the assistant, for "who are you?". Empty: not said.
+    pub maker: Option<String>,
 }
 
 /// Addresses of AI on our own machine. Empty ones are off.
@@ -166,6 +168,7 @@ impl Config {
             ai: AiConfig {
                 gemini_key: get("GEMINI_API_KEY").map(SecretString::from),
                 gemini_paid: parse("GEMINI_PAID", get("GEMINI_PAID"), false)?,
+                maker: get("APP_MAKER"),
                 local: LocalAi {
                     chat: match (get("LOCAL_AI_MODEL"), address("LOCAL_AI_URL", &get)?) {
                         (Some(model), Some(url)) => Some((url, model)),

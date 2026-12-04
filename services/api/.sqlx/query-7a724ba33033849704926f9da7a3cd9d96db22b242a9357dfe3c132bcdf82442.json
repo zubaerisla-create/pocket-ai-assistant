@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE learned_answers SET embedding = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a724ba33033849704926f9da7a3cd9d96db22b242a9357dfe3c132bcdf82442"
+}

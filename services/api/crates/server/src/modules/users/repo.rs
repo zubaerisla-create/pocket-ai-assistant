@@ -13,6 +13,7 @@ pub struct Me {
     pub display_name: String,
     pub country: String,
     pub email_verified: bool,
+    pub is_admin: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -20,7 +21,8 @@ pub async fn find(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Me>> {
     sqlx::query_as!(
         Me,
         r#"SELECT id, email::text AS "email!", display_name, country::text AS "country!",
-                  email_verified_at IS NOT NULL AS "email_verified!", created_at
+                  email_verified_at IS NOT NULL AS "email_verified!",
+                  role = 'admin' AS "is_admin!", created_at
            FROM users WHERE id = $1 AND deleted_at IS NULL"#,
         id
     )

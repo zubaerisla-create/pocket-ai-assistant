@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.daily_limit_micros AS day_limit, l.monthly_limit_micros AS month_limit,\n                      COALESCE(u.daily_request_limit, l.daily_request_limit) AS \"request_limit!\",\n                      COALESCE(u.daily_token_limit, l.daily_token_limit) AS \"token_limit!\",\n                      COALESCE(d.reserved_micros + d.spent_micros, 0) AS \"day!\",\n                      COALESCE(m.reserved_micros + m.spent_micros, 0) AS \"month!\",\n                      COALESCE(d.request_count, 0) AS \"requests!\",\n                      COALESCE(d.reserved_tokens + d.used_tokens, 0) AS \"tokens!\",\n                      COALESCE(m.used_tokens, 0) AS \"month_tokens!\"\n               FROM users u JOIN plans l ON l.code = u.plan_code\n               LEFT JOIN spend_periods d ON d.scope = 'user:' || u.id\n                    AND d.period_kind = 'day' AND d.period_start = $2\n               LEFT JOIN spend_periods m ON m.scope = 'user:' || u.id\n                    AND m.period_kind = 'month' AND m.period_start = $3\n               WHERE u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day_limit",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "daily_limit_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "month_limit",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "monthly_limit_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "request_limit!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "token_limit!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "day!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "month!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "requests!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "tokens!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "month_tokens!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7784f2ca19ea91a71d437829ff7d3d728b91f7953c558c1c777e8027100ca996"
+}

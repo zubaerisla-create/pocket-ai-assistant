@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM users WHERE deleted_at IS NULL) AS \"users!\",\n             (SELECT count(*) FROM spend_periods WHERE scope LIKE 'user:%'\n                AND period_kind = 'day' AND period_start = $1 AND request_count > 0)\n                AS \"active_today!\",\n             (SELECT COALESCE(sum(request_count), 0)::bigint FROM spend_periods\n                WHERE scope LIKE 'user:%' AND period_kind = 'day' AND period_start = $1)\n                AS \"requests_today!\",\n             (SELECT COALESCE(sum(used_tokens), 0)::bigint FROM spend_periods\n                WHERE scope LIKE 'user:%' AND period_kind = 'day' AND period_start = $1)\n                AS \"tokens_today!\",\n             (SELECT count(*) FROM generations WHERE started_at >= $1::date\n                AND status IN ('failed', 'interrupted')) AS \"failed_today!\",\n             (SELECT avg(extract(epoch FROM finished_at - started_at))::float8 FROM generations\n                WHERE started_at >= $1::date AND status = 'complete')\n                AS average_answer_seconds,\n             (SELECT count(*) FROM learned_answers) AS \"learned_answers!\",\n             (SELECT count(*) FROM memories) AS \"learned_facts!\",\n             (SELECT count(*) FROM api_keys WHERE revoked_at IS NULL) AS \"api_keys!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "users!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "active_today!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "requests_today!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "tokens_today!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "failed_today!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "average_answer_seconds",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "learned_answers!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "learned_facts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "api_keys!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "05c6f913b1f3d61f167ab0bcf8ee2c97fa939d618d8cec5de7cbd9cc1cf52607"
+}

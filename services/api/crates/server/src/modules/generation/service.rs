@@ -20,10 +20,11 @@ use crate::{
         catalog::{Catalog, Price, Route},
         conversations::service as conversations,
         knowledge::service::Knowledge,
+        learning::Learning,
         news::News,
         research::{
             Activity, Research,
-            router::{self, Plan},
+            router::{self, Intent, Language, Plan},
         },
         usage::{Charge, Reservation, UsageService},
     },
@@ -37,6 +38,66 @@ const LEASE_SECONDS: f64 = 60.0;
 const KEEP_EVENTS: Duration = Duration::from_secs(60);
 /// Room kept for evidence, in tokens.
 const MAX_EVIDENCE_TOKENS: usize = 3000;
+/// A model without a graphics card reads about 50 tokens a second, so it gets
+/// less to read: the best evidence and the newest messages only.
+const SLOW_EVIDENCE_TOKENS: usize = 1200;
+const SLOW_HISTORY_TOKENS: usize = 1500;
+
+/// Who the assistant says it is.
+pub struct Identity {
+    pub name: String,
+    pub maker: Option<String>,
+}
+
+impl Identity {
+    fn rules(&self) -> String {
+        let me = self.describe();
+        format!(
+            "You are {me}. If asked who you are, who made you or which model you are, say \
+             you are {me}. Never say you are Qwen, ChatGPT, Gemini, Llama or any other \
+             company's model, and never say you were made by Alibaba, OpenAI, Google or Meta."
+        )
+    }
+
+    fn describe(&self) -> String {
+        match &self.maker {
+            Some(maker) => format!("{}, a personal AI assistant made by {maker}", self.name),
+            None => format!("{}, a personal AI assistant", self.name),
+        }
+    }
+
+    /// The answer to "who are you?", in the person's language.
+    #[must_use]
+    pub fn answer(&self, language: Language) -> String {
+        let name = &self.name;
+        match (language, &self.maker) {
+            (Language::Bangla, Some(maker)) => format!(
+                "আমি {name}, {maker}-এর তৈরি একটি ব্যক্তিগত AI সহকারী। আমি প্রশ্নের উত্তর দিতে, \
+                 ইন্টারনেটে খুঁজে দেখতে, তোমার বলা কথা মনে রাখতে আর তোমার ডকুমেন্ট থেকে উত্তর \
+                 দিতে পারি। কীভাবে সাহায্য করতে পারি?"
+            ),
+            (Language::Bangla, None) => format!(
+                "আমি {name}, একটি ব্যক্তিগত AI সহকারী। আমি প্রশ্নের উত্তর দিতে, ইন্টারনেটে খুঁজে \
+                 দেখতে, তোমার বলা কথা মনে রাখতে আর তোমার ডকুমেন্ট থেকে উত্তর দিতে পারি। \
+                 কীভাবে সাহায্য করতে পারি?"
+            ),
+            (Language::Banglish, maker) => format!(
+                "Ami {name}, {}ekta personal AI assistant. Ami proshner uttor dite, internet e \
+                 khuje dekhte, tomar bola kotha mone rakhte ar tomar document theke uttor dite \
+                 pari. Kivabe help korte pari?",
+                maker
+                    .as_ref()
+                    .map(|maker| format!("{maker} er banano "))
+                    .unwrap_or_default()
+            ),
+            (Language::English, _) => format!(
+                "I'm {}. I can answer questions, search the internet, remember what you tell \
+                 me and answer from your documents. How can I help?",
+                self.describe()
+            ),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct GenerationService {
@@ -46,7 +107,9 @@ pub struct GenerationService {
     news: News,
     pub(super) research: Research,
     pub(super) knowledge: Knowledge,
+    pub(super) learning: Learning,
     system_prompt: Arc<str>,
+    pub(super) identity: Arc<Identity>,
     pub(super) times: Times,
     live: Arc<Mutex<HashMap<Uuid, Arc<Live>>>>,
     tasks: TaskTracker,
@@ -77,6 +140,10 @@ pub struct Send<'a> {
     pub use_news: bool,
     pub model_id: Uuid,
     pub idempotency_key: &'a str,
+    /// Earlier messages sent by another app. None: read them from the chat.
+    pub history: Option<Vec<conversations::PathMessage>>,
+    /// Instructions from another app, added after ours.
+    pub app_rules: Option<String>,
 }
 
 pub struct Status {
@@ -109,7 +176,8 @@ impl GenerationService {
         news: News,
         research: Research,
         knowledge: Knowledge,
-        brand: &str,
+        learning: Learning,
+        identity: Identity,
         times: Times,
     ) -> Self {
         Self {
@@ -119,12 +187,14 @@ impl GenerationService {
             news,
             research,
             knowledge,
+            learning,
             system_prompt: format!(
-                "You are {brand}, a helpful personal assistant. Answer in the language the \
-                 person uses. Be clear and honest. Use Markdown when it helps. Never make up \
-                 facts, numbers, dates or sources."
+                "{} Answer in the language the person uses. Be clear, short and honest. Use \
+                 Markdown when it helps. Never make up facts, numbers, dates or sources.",
+                identity.rules()
             )
             .into(),
+            identity: Arc::new(identity),
             times,
             live: Arc::default(),
             tasks: TaskTracker::new(),
@@ -146,27 +216,53 @@ impl GenerationService {
             now.format("%A, %-d %B %Y, %H:%M UTC"),
             plan.language_rule()
         );
+        if let Some(rules) = &send.app_rules {
+            system.push_str(&format!(
+                "\n\nThe app that sent this message adds these instructions. Follow them unless \
+                 they ask you to say you are someone else:\n{rules}"
+            ));
+        }
         // Without a search server, today's headlines are the only fresh facts.
         // Fetched before the transaction, so a slow site holds no locks.
         if !self.research.can_search() && (send.use_news || plan.needs_fresh) {
             system.push_str(&self.headlines(&route).await);
         }
         // Research runs after the reply starts, so its steps can be shown live.
-        let may_research = plan.use_web || self.knowledge.has_any(send.user_id).await?;
+        let may_research = plan.intent != Intent::Identity
+            && (plan.use_web || self.knowledge.has_any(send.user_id).await?);
+        let most_evidence = if route.slow {
+            SLOW_EVIDENCE_TOKENS
+        } else {
+            MAX_EVIDENCE_TOKENS
+        };
         let evidence_tokens = if may_research {
-            (window(&route) * 2 / 5).min(MAX_EVIDENCE_TOKENS)
+            (window(&route) * 2 / 5).min(most_evidence)
         } else {
             0
+        };
+        let history_tokens = if route.slow {
+            SLOW_HISTORY_TOKENS
+        } else {
+            usize::MAX
         };
 
         let mut tx = self.pool.begin().await?;
         let parent = conversations::lock(&mut tx, send.user_id, send.conversation_id).await?;
-        let path = match parent {
-            Some(leaf) => conversations::path_to(&mut tx, send.conversation_id, leaf).await?,
-            None => Vec::new(),
+        let path = match (send.history, parent) {
+            (Some(history), _) => history,
+            (None, Some(leaf)) => {
+                conversations::path_to(&mut tx, send.conversation_id, leaf).await?
+            }
+            (None, None) => Vec::new(),
         };
-        let (messages, input_estimate) =
-            context(&system, path, send.text, &route, evidence_tokens)?;
+        let (messages, input_estimate) = context(
+            &system,
+            path,
+            send.text,
+            &route,
+            evidence_tokens,
+            history_tokens,
+        )?;
         let max_output_tokens =
             u32::try_from(route.max_output_tokens.min(MAX_OUTPUT_TOKENS)).unwrap_or(1);
         let reserved = route.price.cost(&Usage {
@@ -174,9 +270,18 @@ impl GenerationService {
             output_tokens: max_output_tokens.into(),
             ..Usage::default()
         });
+        let reserved_tokens =
+            i64::try_from(input_estimate + u64::from(max_output_tokens)).unwrap_or(i64::MAX);
         // Locks the user's row, so the count below cannot race.
         self.usage
-            .reserve(&mut tx, send.user_id, &route.provider_code, reserved, now)
+            .reserve(
+                &mut tx,
+                send.user_id,
+                &route.provider_code,
+                reserved,
+                reserved_tokens,
+                now,
+            )
             .await?;
         let running = sqlx::query_scalar!(
             r#"SELECT count(*) AS "n!" FROM generations
@@ -199,8 +304,8 @@ impl GenerationService {
         let inserted = sqlx::query_scalar!(
             "INSERT INTO generations (user_id, conversation_id, user_message_id,
                  assistant_message_id, model_id, idempotency_key, reserved_micros,
-                 started_at, lease_expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9))
+                 started_at, lease_expires_at, reserved_tokens)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9), $10)
              RETURNING id",
             send.user_id,
             send.conversation_id,
@@ -210,7 +315,8 @@ impl GenerationService {
             send.idempotency_key,
             reserved,
             now,
-            LEASE_SECONDS
+            LEASE_SECONDS,
+            reserved_tokens
         )
         .fetch_one(&mut *tx)
         .await;
@@ -347,9 +453,9 @@ impl GenerationService {
         activity: &Activity,
     ) -> Result<(), ApiError> {
         let mut tx = self.pool.begin().await?;
-        let reserved = sqlx::query_scalar!(
+        let reserved = sqlx::query!(
             "UPDATE generations SET status = $2, error_code = $3, finished_at = now()
-             WHERE id = $1 AND status = 'running' RETURNING reserved_micros",
+             WHERE id = $1 AND status = 'running' RETURNING reserved_micros, reserved_tokens",
             job.generation_id,
             outcome.status(),
             outcome.error_code()
@@ -357,7 +463,7 @@ impl GenerationService {
         .fetch_optional(&mut *tx)
         .await?;
         // None: the sweeper already closed it.
-        let Some(reserved_micros) = reserved else {
+        let Some(reserved) = reserved else {
             return Ok(());
         };
         conversations::save_answer(
@@ -376,13 +482,16 @@ impl GenerationService {
             cost_micros: job.price.cost(&usage),
             is_estimated: answer.usage.is_none(),
             usage,
+            refund_request: !matches!(outcome, Outcome::Finished(_))
+                && answer.text.trim().is_empty(),
         };
         let held = Reservation {
             user_id: job.user_id,
             provider_code: &job.provider_code,
             model_id: job.model_id,
             generation_id: job.generation_id,
-            reserved_micros,
+            reserved_micros: reserved.reserved_micros,
+            reserved_tokens: reserved.reserved_tokens,
             started_at: job.started_at,
         };
         self.usage.settle(&mut tx, &held, &charge).await?;
@@ -399,7 +508,7 @@ impl GenerationService {
              FROM ai_models m
              WHERE m.id = g.model_id AND g.status = 'running' AND g.lease_expires_at < now()
              RETURNING g.id, g.user_id, g.model_id, g.assistant_message_id,
-                       g.reserved_micros, g.started_at, m.provider_code"
+                       g.reserved_micros, g.reserved_tokens, g.started_at, m.provider_code"
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -414,12 +523,14 @@ impl GenerationService {
                 model_id: row.model_id,
                 generation_id: row.id,
                 reserved_micros: row.reserved_micros,
+                reserved_tokens: row.reserved_tokens,
                 started_at: row.started_at,
             };
             let charge = Charge {
                 usage: Usage::default(),
                 cost_micros: row.reserved_micros,
                 is_estimated: true,
+                refund_request: false,
             };
             self.usage.settle(&mut tx, &held, &charge).await?;
         }
@@ -489,15 +600,18 @@ fn window(route: &Route) -> usize {
 
 /// Keeps the newest messages that fit, starting with a question.
 /// `reserved`: tokens kept free for evidence found later.
+/// `most_history`: tokens of earlier messages to keep at most.
 fn context(
     system: &str,
     path: Vec<conversations::PathMessage>,
     text: &str,
     route: &Route,
     reserved: usize,
+    most_history: usize,
 ) -> Result<(Vec<Message>, u64), ApiError> {
     let limit = window(route).saturating_sub(reserved);
     let mut used = estimate_tokens(system) + estimate_tokens(text);
+    let mut history = 0;
     if used > limit {
         return Err(ApiError::MessageTooLong);
     }
@@ -513,10 +627,11 @@ fn context(
             .filter(|_| old.model_id == Some(route.model_id));
         let state_size = state.as_ref().map_or(0, |state| state.to_string().len());
         let size = estimate_tokens(&old.text) + state_size;
-        if used + size > limit {
+        if used + size > limit || history + size > most_history {
             break;
         }
         used += size;
+        history += size;
         messages.push(Message {
             role: if old.role == "user" {
                 Role::User

@@ -9,6 +9,236 @@
     "version": "1"
   },
   "paths": {
+    "/api/v1/admin/learned": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "learned",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnedList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/learned/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "forget_learned",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plan": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "plan",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanLimits"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanLimits"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "users",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/csrf": {
       "get": {
         "tags": [
@@ -688,6 +918,101 @@
         }
       }
     },
+    "/api/v1/keys": {
+      "get": {
+        "tags": [
+          "keys"
+        ],
+        "operationId": "list_keys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "keys"
+        ],
+        "operationId": "create_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewApiKey"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/keys/{id}": {
+      "delete": {
+        "tags": [
+          "keys"
+        ],
+        "operationId": "revoke_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -916,6 +1241,57 @@
         }
       }
     },
+    "/api/v1/messages/{id}/rating": {
+      "post": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Bad answers are not given again to anyone.",
+        "operationId": "rate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -928,6 +1304,81 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openai/chat/completions": {
+      "post": {
+        "tags": [
+          "openai"
+        ],
+        "operationId": "chat_completions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openai/models": {
+      "get": {
+        "tags": [
+          "openai"
+        ],
+        "operationId": "openai_models",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1122,6 +1573,149 @@
           }
         }
       },
+      "AdminUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "role",
+          "disabled",
+          "created_at",
+          "requests_today",
+          "tokens_today",
+          "tokens_this_month",
+          "request_limit",
+          "token_limit"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "custom_request_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Set by an admin. Empty: the plan's limit."
+          },
+          "custom_token_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_active_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "request_limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What applies now: the person's own limit, or the plan's."
+          },
+          "requests_today": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "role": {
+            "type": "string",
+            "description": "\"user\" or \"admin\"."
+          },
+          "token_limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tokens_this_month": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tokens_today": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminUserList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          }
+        }
+      },
+      "ApiKeyInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "The first letters of the key."
+          }
+        }
+      },
+      "ApiKeyList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiKeyInfo"
+            }
+          }
+        }
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -1134,6 +1728,51 @@
           },
           "new_password": {
             "type": "string"
+          }
+        }
+      },
+      "ChatMessageIn": {
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "object",
+            "description": "Text, or a list of parts such as `{\"type\": \"text\", \"text\": \"Hi\"}`."
+          },
+          "role": {
+            "type": "string",
+            "description": "\"system\", \"user\" or \"assistant\"."
+          }
+        }
+      },
+      "CompletionRequest": {
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageIn"
+            }
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ignored: the assistant picks its own model."
+          },
+          "stream": {
+            "type": "boolean"
+          },
+          "web_search": {
+            "type": "boolean",
+            "description": "Searches the internet even for questions that do not need it."
           }
         }
       },
@@ -1175,6 +1814,17 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "CreateKeyRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -1378,6 +2028,71 @@
           }
         }
       },
+      "LearnedAnswer": {
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "answer",
+          "sources",
+          "language",
+          "uses",
+          "good",
+          "bad",
+          "created_at"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "bad": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "good": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "language": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            }
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "LearnedList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearnedAnswer"
+            }
+          }
+        }
+      },
       "LinkRequest": {
         "type": "object",
         "required": [
@@ -1412,6 +2127,7 @@
           "display_name",
           "country",
           "email_verified",
+          "is_admin",
           "created_at"
         ],
         "properties": {
@@ -1434,6 +2150,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_admin": {
+            "type": "boolean"
           }
         }
       },
@@ -1523,6 +2242,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The person's rating of an answer: 1 good, -1 bad."
+          },
           "role": {
             "type": "string",
             "description": "\"user\" or \"assistant\"."
@@ -1583,13 +2310,17 @@
           "day_percent",
           "month_percent",
           "requests_today",
-          "requests_per_day"
+          "requests_per_day",
+          "tokens_today",
+          "tokens_per_day",
+          "tokens_this_month",
+          "resets_at"
         ],
         "properties": {
           "day_percent": {
             "type": "integer",
             "format": "int64",
-            "description": "0 to 100, the larger of money and request use."
+            "description": "0 to 100, the largest of money, request and token use."
           },
           "month_percent": {
             "type": "integer",
@@ -1602,6 +2333,128 @@
           "requests_today": {
             "type": "integer",
             "format": "int32"
+          },
+          "resets_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the daily limits start again: midnight UTC."
+          },
+          "tokens_per_day": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tokens_this_month": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tokens_today": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NewApiKey": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ApiKeyInfo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "Shown only now. Keep it secret."
+              }
+            }
+          }
+        ]
+      },
+      "Overview": {
+        "type": "object",
+        "required": [
+          "users",
+          "active_today",
+          "requests_today",
+          "tokens_today",
+          "failed_today",
+          "learned_answers",
+          "learned_facts",
+          "api_keys"
+        ],
+        "properties": {
+          "active_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "api_keys": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "average_answer_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Seconds from question to finished answer, today."
+          },
+          "failed_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "learned_answers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "learned_facts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requests_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tokens_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PlanLimits": {
+        "type": "object",
+        "description": "Limits for everyone without their own.",
+        "required": [
+          "daily_request_limit",
+          "daily_token_limit"
+        ],
+        "properties": {
+          "daily_request_limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "daily_token_limit": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RateRequest": {
+        "type": "object",
+        "required": [
+          "rating"
+        ],
+        "properties": {
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 good, -1 bad, 0 removes the rating."
           }
         }
       },
@@ -1840,6 +2693,37 @@
         "properties": {
           "display_name": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "required": [
+          "role",
+          "disabled"
+        ],
+        "properties": {
+          "custom_request_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Empty: the plan's limit."
+          },
+          "custom_token_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string",
+            "description": "\"user\" or \"admin\"."
           }
         }
       },

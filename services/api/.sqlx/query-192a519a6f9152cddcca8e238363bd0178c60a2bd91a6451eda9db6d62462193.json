@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, email::text AS \"email!\", display_name, country::text AS \"country!\",\n                  email_verified_at IS NOT NULL AS \"email_verified!\", created_at\n           FROM users WHERE id = $1 AND deleted_at IS NULL",
+  "query": "SELECT id, email::text AS \"email!\", display_name, country::text AS \"country!\",\n                  email_verified_at IS NOT NULL AS \"email_verified!\",\n                  role = 'admin' AS \"is_admin!\", created_at\n           FROM users WHERE id = $1 AND deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -45,6 +45,12 @@
       },
       {
         "ordinal": 5,
+        "name": "is_admin!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -66,8 +72,9 @@
       false,
       null,
       null,
+      null,
       false
     ]
   },
-  "hash": "f638069935863c6bab5cc6142266fb99279c87e7ad5d369d917628d482ee5db2"
+  "hash": "192a519a6f9152cddcca8e238363bd0178c60a2bd91a6451eda9db6d62462193"
 }

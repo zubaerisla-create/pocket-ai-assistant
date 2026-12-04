@@ -415,7 +415,7 @@ async fn twenty_requests_at_once_cannot_overspend(pool: PgPool) {
         tasks.push(tokio::spawn(async move {
             let mut tx = pool.begin().await.unwrap();
             let ok = usage
-                .reserve(&mut tx, user.id, "gemini", 10_000, chrono::Utc::now())
+                .reserve(&mut tx, user.id, "gemini", 10_000, 0, chrono::Utc::now())
                 .await
                 .is_ok();
             if ok {
@@ -444,7 +444,7 @@ async fn no_budget_means_no_paid_calls(pool: PgPool) {
     let result = site
         .state
         .usage
-        .reserve(&mut tx, user.id, "gemini", 1, chrono::Utc::now())
+        .reserve(&mut tx, user.id, "gemini", 1, 0, chrono::Utc::now())
         .await;
     assert_eq!(
         result.unwrap_err().to_string(),
@@ -762,4 +762,294 @@ async fn memory_and_documents_belong_to_their_owner(pool: PgPool) {
     }
     let (_, list) = site.json(&me, "GET", "/documents", Value::Null).await;
     assert_eq!(list["items"], json!([]));
+}
+
+async fn make_admin(site: &Site, user: &User) {
+    sqlx::query("UPDATE users SET role = 'admin' WHERE id = $1")
+        .bind(user.id)
+        .execute(&site.pool)
+        .await
+        .unwrap();
+}
+
+/// A request from another app: a key and no cookies.
+async fn with_key(
+    site: &Site,
+    key: &str,
+    method: &str,
+    path: &str,
+    body: Value,
+) -> (StatusCode, String) {
+    let request = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1{path}"))
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {key}"))
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = site.app.clone().oneshot(request).await.unwrap();
+    (response.status(), read(response).await)
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_assistant_says_who_it_is(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let questions = [
+        ("Who are you?", "I'm Test"),
+        ("tumi ke?", "Ami Test"),
+        ("তুমি কে?", "আমি Test"),
+    ];
+    for (number, (question, wanted)) in questions.into_iter().enumerate() {
+        let key = format!("key-0000{number}");
+        let events = read(site.send(&user, &chat, question, &key).await).await;
+        let text = text_of(&events);
+        assert!(text.starts_with(wanted), "{question}: {text}");
+        assert!(!text.contains("test answer"), "the AI was asked: {text}");
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn failed_answers_do_not_count_and_tokens_have_a_limit(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let events = read(site.send(&user, &chat, "[fail] hello", "key-00001").await).await;
+    assert_eq!(*names(&events).last().unwrap(), "error");
+    let (_, usage) = site.json(&user, "GET", "/me/usage", Value::Null).await;
+    assert_eq!(usage["requests_today"], 0);
+    assert_eq!(usage["tokens_today"], 0);
+
+    read(site.send(&user, &chat, "hello", "key-00002").await).await;
+    let (_, usage) = site.json(&user, "GET", "/me/usage", Value::Null).await;
+    assert_eq!(usage["requests_today"], 1);
+    assert!(usage["tokens_today"].as_i64().unwrap() > 0);
+    assert_eq!(usage["tokens_per_day"], 200_000);
+    assert!(usage["resets_at"].is_string());
+
+    sqlx::query("UPDATE users SET daily_token_limit = 10 WHERE id = $1")
+        .bind(user.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let response = site.send(&user, &chat, "hello again", "key-00003").await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(read(response).await.contains("today's limit"));
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn admins_see_everyone_and_change_limits(pool: PgPool) {
+    let site = Site::new(pool);
+    let admin = site.user("admin@x.com").await;
+    let other = site.user("b@x.com").await;
+    let (status, _) = site.json(&other, "GET", "/admin/users", Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    make_admin(&site, &admin).await;
+    let (_, me) = site.json(&admin, "GET", "/me", Value::Null).await;
+    assert_eq!(me["is_admin"], true);
+
+    let (status, list) = site.json(&admin, "GET", "/admin/users", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["items"].as_array().unwrap().len(), 2);
+    assert_eq!(list["items"][1]["request_limit"], 100);
+
+    let path = format!("/admin/users/{}", other.id);
+    let change = json!({"role": "user", "disabled": false,
+                        "custom_request_limit": 1, "custom_token_limit": null});
+    let (status, _) = site.json(&admin, "PATCH", &path, change).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let chat = site.chat(&other).await;
+    read(site.send(&other, &chat, "hello", "key-00001").await).await;
+    let response = site.send(&other, &chat, "hello again", "key-00002").await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    let (_, list) = site.json(&admin, "GET", "/admin/users", Value::Null).await;
+    assert_eq!(list["items"][1]["requests_today"], 1);
+    assert_eq!(list["items"][1]["custom_request_limit"], 1);
+    let (_, overview) = site
+        .json(&admin, "GET", "/admin/overview", Value::Null)
+        .await;
+    assert_eq!(overview["users"], 2);
+    assert_eq!(overview["requests_today"], 1);
+
+    let myself = format!("/admin/users/{}", admin.id);
+    let demote = json!({"role": "user", "disabled": false,
+                        "custom_request_limit": null, "custom_token_limit": null});
+    let (status, _) = site.json(&admin, "PATCH", &myself, demote).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let plan = json!({"daily_request_limit": 7, "daily_token_limit": 5000});
+    let (status, _) = site.json(&admin, "PUT", "/admin/plan", plan).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, plan) = site.json(&admin, "GET", "/admin/plan", Value::Null).await;
+    assert_eq!(plan["daily_request_limit"], 7);
+
+    let off = json!({"role": "user", "disabled": true,
+                     "custom_request_limit": null, "custom_token_limit": null});
+    site.json(&admin, "PATCH", &path, off).await;
+    let (status, _) = site.json(&other, "GET", "/me", Value::Null).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn other_apps_use_the_assistant_with_a_key(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let (status, made) = site
+        .json(&user, "POST", "/keys", json!({"name": "My bot"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let key = made["key"].as_str().unwrap().to_owned();
+    assert!(key.starts_with("pk_"));
+    let (_, keys) = site.json(&user, "GET", "/keys", Value::Null).await;
+    assert_eq!(keys["items"][0]["prefix"], key[..11]);
+    assert!(keys["items"][0].get("key").is_none());
+
+    let (status, models) = with_key(&site, &key, "GET", "/openai/models", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse(&models)["data"][0]["id"], "pocket");
+
+    let ask = json!({"model": "pocket", "messages": [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": "Hello!"},
+        {"role": "user", "content": [{"type": "text", "text": "How are you?"}]}
+    ]});
+    let (status, body) = with_key(&site, &key, "POST", "/openai/chat/completions", ask).await;
+    assert_eq!(status, StatusCode::OK);
+    let reply = parse(body.trim());
+    let content = reply["choices"][0]["message"]["content"].as_str().unwrap();
+    assert!(content.contains("You wrote: How are you?"), "{content}");
+    assert!(content.contains("Messages I can see: 3"), "{content}");
+    assert_eq!(reply["choices"][0]["finish_reason"], "stop");
+    assert!(reply["usage"]["total_tokens"].as_i64().unwrap() > 0);
+
+    let ask = json!({"stream": true, "messages": [{"role": "user", "content": "Hi"}]});
+    let (status, body) = with_key(&site, &key, "POST", "/openai/chat/completions", ask).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("chat.completion.chunk"));
+    assert!(body.trim_end().ends_with("data: [DONE]"));
+
+    // Their chats stay out of the app's list, but count toward the limits.
+    let (_, chats) = site.json(&user, "GET", "/conversations", Value::Null).await;
+    assert!(chats["items"].as_array().unwrap().is_empty());
+    let (_, usage) = site.json(&user, "GET", "/me/usage", Value::Null).await;
+    assert_eq!(usage["requests_today"], 2);
+
+    let path = format!("/keys/{}", made["id"].as_str().unwrap());
+    let (status, _) = site.json(&user, "DELETE", &path, Value::Null).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = with_key(&site, &key, "GET", "/openai/models", Value::Null).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = with_key(&site, "pk_wrong", "GET", "/openai/models", Value::Null).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_assistant_learns_and_forgets_bad_answers(pool: PgPool) {
+    use server::modules::research::{SourceRef, router};
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let stranger = site.user("b@x.com").await;
+    let chat = site.chat(&user).await;
+
+    // Facts about the person go to their own memory.
+    let events = read(
+        site.send(&user, &chat, "My name is Rafi. Hello!", "key-00001")
+            .await,
+    )
+    .await;
+    assert!(events.contains("Learned something about you"));
+    let (_, memories) = site.json(&user, "GET", "/memories", Value::Null).await;
+    assert_eq!(memories["items"][0]["text"], "My name is Rafi");
+
+    // A researched answer is kept and given again for the same question.
+    let answer_id: Uuid = site.messages(&user, &chat).await[1]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let plan = router::plan("What is the capital of France?", false, true);
+    let source = SourceRef {
+        n: 1,
+        title: "France".into(),
+        url: Some("https://example.org/france".into()),
+        site: "example.org".into(),
+        published: None,
+        quality: "trusted".into(),
+    };
+    let learning = &site.state.learning;
+    learning
+        .keep(
+            answer_id,
+            "What is the capital of France?",
+            "The capital of France is Paris [1]. It is also its largest city.",
+            &[source],
+            plan,
+        )
+        .await
+        .unwrap();
+    let found = learning
+        .recall("what is the capital of france", plan)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(found.same);
+    assert!(found.answer.contains("Paris"));
+    let related = learning
+        .recall("What is the capital of France and how big is it?", plan)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!related.same);
+
+    // Only the owner rates an answer, and a bad rating stops its reuse.
+    let path = format!("/messages/{answer_id}/rating");
+    let (status, _) = site
+        .json(&stranger, "POST", &path, json!({"rating": -1}))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = site.json(&user, "POST", &path, json!({"rating": -1})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(site.messages(&user, &chat).await[1]["rating"], -1);
+    assert!(
+        learning
+            .recall("what is the capital of france", plan)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    site.json(&user, "POST", &path, json!({"rating": 1})).await;
+    assert!(
+        learning
+            .recall("what is the capital of france", plan)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    let admin = site.user("admin@x.com").await;
+    make_admin(&site, &admin).await;
+    let (_, learned) = site
+        .json(&admin, "GET", "/admin/learned", Value::Null)
+        .await;
+    let id = learned["items"][0]["id"].as_str().unwrap();
+    assert_eq!(learned["items"][0]["good"], 1);
+    let (status, _) = site
+        .json(
+            &admin,
+            "DELETE",
+            &format!("/admin/learned/{id}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(
+        learning
+            .recall("what is the capital of france", plan)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

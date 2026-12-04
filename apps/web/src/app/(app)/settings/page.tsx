@@ -8,10 +8,12 @@ import {
   SessionItems,
 } from "@/features/settings/account-actions";
 import { TopBar } from "@/features/conversations/sidebar-state";
+import { ApiKeySection } from "@/features/settings/api-keys";
 import { DocumentSection, MemorySection } from "@/features/settings/knowledge";
+import { UsageSection } from "@/features/settings/usage";
 import { parseTheme, THEME_COOKIE } from "@/features/theme/theme";
 import { ThemePicker } from "@/features/theme/theme-picker";
-import { getDocuments, getMe, getMemories, getSessions } from "@/lib/api";
+import { getDocuments, getKeys, getMe, getMemories, getSessions, getUsage } from "@/lib/api";
 
 function Section({
   title,
@@ -31,10 +33,12 @@ function Section({
 export default async function SettingsPage() {
   const me = await getMe();
   if (!me) redirect("/login");
-  const [sessions, memories, documents, cookieStore] = await Promise.all([
+  const [sessions, memories, documents, usage, keys, cookieStore] = await Promise.all([
     getSessions(),
     getMemories(),
     getDocuments(),
+    getUsage(),
+    getKeys(),
     cookies(),
   ]);
 
@@ -49,6 +53,9 @@ export default async function SettingsPage() {
             <p className="text-muted">{me.email}</p>
             <NameForm me={me} />
           </Section>
+          <Section title="Usage">
+            <UsageSection usage={usage} />
+          </Section>
           <Section title="Look">
             <ThemePicker
               initial={parseTheme(cookieStore.get(THEME_COOKIE)?.value)}
@@ -59,6 +66,9 @@ export default async function SettingsPage() {
           </Section>
           <Section title="Documents">
             <DocumentSection documents={documents} />
+          </Section>
+          <Section title="API keys">
+            <ApiKeySection keys={keys} />
           </Section>
           <Section title="Password">
             <PasswordForm />
