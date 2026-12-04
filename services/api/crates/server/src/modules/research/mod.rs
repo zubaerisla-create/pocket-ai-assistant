@@ -24,7 +24,10 @@ const PAGES_TO_READ: usize = 4;
 const PAGE_TIME: Duration = Duration::from_secs(6);
 const CHUNKS_PER_PAGE: usize = 12;
 const PIECES_PER_SOURCE: usize = 2;
-const EMBED_TIME: Duration = Duration::from_secs(25);
+const EMBED_TIME: Duration = Duration::from_secs(12);
+/// Without a graphics card about 2 pieces are embedded a second, so only the
+/// pieces that match the question's words best are compared by meaning.
+const EMBED_MOST: usize = 16;
 const LOCAL_TRUST: f32 = 0.9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -235,6 +238,9 @@ impl Research {
             "Finding the most relevant parts",
             format!("{} pieces", passages.len()),
         ));
+        if self.embedder.is_some() && passages.len() > EMBED_MOST {
+            shortlist(question, &origins, &mut passages);
+        }
         let vectors = self.vectors(question, &mut passages).await;
         let texts: Vec<&str> = passages.iter().map(|p| p.text.as_str()).collect();
         let trust: Vec<f32> = passages.iter().map(|p| origins[p.origin].trust).collect();
@@ -498,6 +504,27 @@ fn add_known(known: Vec<Known>, origins: &mut Vec<Origin>, passages: &mut Vec<Pa
             embedding: item.embedding,
         });
     }
+}
+
+/// Keeps the pieces that match the question's words best, and all of the
+/// person's own, which were embedded when saved.
+fn shortlist(question: &str, origins: &[Origin], passages: &mut Vec<Passage>) {
+    let texts: Vec<&str> = passages.iter().map(|p| p.text.as_str()).collect();
+    let trust: Vec<f32> = passages.iter().map(|p| origins[p.origin].trust).collect();
+    let mut keep: Vec<usize> = rank::rank(question, &texts, None, &trust)
+        .into_iter()
+        .take(EMBED_MOST)
+        .map(|scored| scored.index)
+        .collect();
+    keep.extend((0..passages.len()).filter(|&at| origins[passages[at].origin].yours));
+    keep.sort_unstable();
+    keep.dedup();
+    let mut at = 0;
+    passages.retain(|_| {
+        let kept = keep.binary_search(&at).is_ok();
+        at += 1;
+        kept
+    });
 }
 
 /// The best passages that fit, at most a few from each source.
