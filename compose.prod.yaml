@@ -17,9 +17,17 @@ services:
     mem_limit: 384m
   nginx:
     mem_limit: 64m
-  # Shares the server with other apps: a hard cap keeps them alive.
+  # Shares a 2-core, 8 GB server with other apps: a hard cap keeps them alive.
+  # Fits qwen3:1.7b with qwen3-embedding:0.6b. No swap: swapping froze the server.
   ollama:
-    mem_limit: 5g
+    environment:
+      # Halves the memory the model needs for the conversation so far.
+      OLLAMA_FLASH_ATTENTION: 1
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      # For the embedding model; chat asks for its own size.
+      OLLAMA_CONTEXT_LENGTH: 2048
+    mem_limit: 4g
+    memswap_limit: 4g
   piper:
     image: pocket-piper:${IMAGE_TAG}
     build: !reset null
