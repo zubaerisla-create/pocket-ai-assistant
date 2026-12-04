@@ -14,9 +14,10 @@ type ActionProps = {
   method: "POST" | "DELETE";
   path: string;
   after?: "login" | "refresh";
+  look?: "quiet" | "menu";
 };
 
-export function ActionButton({ label, method, path, after = "refresh" }: ActionProps) {
+export function ActionButton({ label, method, path, after = "refresh", look = "quiet" }: ActionProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -38,8 +39,8 @@ export function ActionButton({ label, method, path, after = "refresh" }: ActionP
   }
 
   return (
-    <span className="inline-flex items-center gap-2">
-      <Button look="quiet" disabled={busy} onClick={run}>
+    <span className={look === "menu" ? "flex" : "inline-flex items-center gap-2"}>
+      <Button look={look} disabled={busy} onClick={run}>
         {label}
       </Button>
       <span role="status" className="text-sm text-muted">

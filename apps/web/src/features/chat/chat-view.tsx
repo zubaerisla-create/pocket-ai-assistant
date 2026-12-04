@@ -2,6 +2,8 @@
 
 import type { MessageView, ModelInfo } from "@assistant/api-client";
 import { useEffect, useRef, useState } from "react";
+import { ArrowDownIcon, CheckIcon, ChevronDownIcon, CopyIcon, SpeakerIcon, StopIcon } from "@/components/ui/icons";
+import { TopBar } from "@/features/conversations/sidebar-state";
 import { Composer } from "./composer";
 import { LivePanel } from "./live-panel";
 import { Markdown } from "./markdown";
@@ -46,9 +48,8 @@ export function ChatView({ conversationId, initial, models }: Props) {
       )}
       {live.phase === "off" ? (
         <Composer
-          models={models}
-          modelId={modelId}
-          onModel={setModelId}
+          ready={Boolean(modelId)}
+          notice={models.find((model) => model.id === modelId)?.notice}
           busy={chat.busy}
           useInternet={useInternet}
           onInternet={setUseInternet}
@@ -62,26 +63,50 @@ export function ChatView({ conversationId, initial, models }: Props) {
     </>
   );
 
+  const top = (
+    <TopBar>
+      <label className="relative inline-flex min-w-0 items-center rounded-menu hover:bg-hover">
+        <span className="sr-only">AI model</span>
+        <select
+          value={modelId}
+          onChange={(event) => setModelId(event.target.value)}
+          disabled={models.length === 0}
+          className="min-w-0 max-w-full appearance-none truncate bg-transparent py-2 pr-8 pl-3 text-lg font-medium outline-none"
+        >
+          {models.length === 0 && <option value="">No AI is available</option>}
+          {models.map((model) => (
+            <option key={model.id} value={model.id}>
+              {model.name}
+            </option>
+          ))}
+        </select>
+        <ChevronDownIcon className="pointer-events-none absolute right-2 size-4 text-muted" />
+      </label>
+    </TopBar>
+  );
+
   if (chat.messages.length === 0) {
     return (
-      <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center gap-6 px-4">
-        <div className="text-center">
-          <h1 className="text-[28px] leading-9 font-semibold">How can I help today?</h1>
-          <p className="text-muted">Ask a question or start a draft.</p>
-        </div>
-        <div>{composer}</div>
-        <div className="flex flex-wrap justify-center gap-2">
-          {EXAMPLES.map((example) => (
-            <button
-              key={example}
-              type="button"
-              disabled={!modelId}
-              onClick={() => send(example)}
-              className="rounded-control border border-border px-3 py-1 text-sm text-muted disabled:opacity-45"
-            >
-              {example}
-            </button>
-          ))}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {top}
+        <div className="mx-auto flex w-full max-w-[768px] flex-1 flex-col px-3 pb-3 sm:px-4 lg:justify-center lg:gap-8 lg:pb-[12vh]">
+          <div className="flex flex-1 flex-col items-center justify-center gap-6 lg:flex-none">
+            <h1 className="text-center text-2xl font-medium sm:text-[28px] sm:leading-9">How can I help today?</h1>
+            <div className="flex flex-wrap justify-center gap-2">
+              {EXAMPLES.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  disabled={!modelId}
+                  onClick={() => send(example)}
+                  className="rounded-full border border-border px-4 py-2 text-sm text-muted hover:bg-hover disabled:opacity-45"
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>{composer}</div>
         </div>
       </div>
     );
@@ -89,6 +114,7 @@ export function ChatView({ conversationId, initial, models }: Props) {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      {top}
       <div
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto"
@@ -96,20 +122,21 @@ export function ChatView({ conversationId, initial, models }: Props) {
           setFollow(at.scrollHeight - at.scrollTop - at.clientHeight < NEAR_BOTTOM_PX)
         }
       >
-        <div className="mx-auto flex max-w-[720px] flex-col gap-8 px-4 py-8">
+        <div className="mx-auto flex max-w-[768px] flex-col gap-6 px-4 py-4 sm:gap-8 sm:px-6">
           {chat.messages.map((message) => (
             <Message key={message.id} message={message} />
           ))}
         </div>
       </div>
-      <div className="mx-auto w-full max-w-[720px] px-4 pb-3">
+      <div className="relative mx-auto w-full max-w-[768px] px-3 pb-3 sm:px-4">
         {!follow && (
           <button
             type="button"
+            aria-label="Jump to latest"
             onClick={() => setFollow(true)}
-            className="mx-auto mb-2 block rounded-control border border-border bg-surface px-3 py-1 text-sm"
+            className="absolute -top-12 left-1/2 inline-flex size-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-surface shadow-md"
           >
-            Jump to latest
+            <ArrowDownIcon className="size-4" />
           </button>
         )}
         {composer}
@@ -130,7 +157,7 @@ const SAVED_NOTES: Record<string, string> = {
 function Message({ message }: { message: ChatMessage }) {
   if (message.role === "user") {
     return (
-      <div className="max-w-[85%] self-end rounded-composer bg-sidebar px-4 py-2 break-words whitespace-pre-wrap">
+      <div className="max-w-[85%] self-end rounded-3xl bg-bubble px-5 py-2.5 break-words whitespace-pre-wrap sm:max-w-[70%]">
         {message.text}
       </div>
     );
@@ -139,10 +166,15 @@ function Message({ message }: { message: ChatMessage }) {
   return (
     <div className="min-w-0 break-words">
       {message.text && <Markdown text={message.text} />}
-      {message.status === "running" && !message.text && <p className="text-muted">Thinking…</p>}
+      {message.status === "running" && !message.text && (
+        <p className="flex items-center gap-2 text-muted">
+          <span aria-hidden="true" className="size-3 rounded-full bg-text motion-safe:animate-pulse" />
+          Thinking…
+        </p>
+      )}
       {note && <p className="pt-2 text-sm text-muted">{note}</p>}
       {message.status !== "running" && message.text && (
-        <div className="flex gap-4">
+        <div className="-ml-2 flex items-center gap-1 pt-1">
           <CopyButton text={message.text} />
           <ListenButton text={message.text} />
         </div>
@@ -150,6 +182,8 @@ function Message({ message }: { message: ChatMessage }) {
     </div>
   );
 }
+
+const action = "inline-flex size-8 items-center justify-center rounded-control text-muted hover:bg-hover hover:text-text";
 
 function ListenButton({ text }: { text: string }) {
   const [speaking, setSpeaking] = useState(false);
@@ -172,10 +206,10 @@ function ListenButton({ text }: { text: string }) {
 
   return (
     <>
-      <button type="button" className="pt-2 text-sm text-muted underline" onClick={toggle}>
-        {speaking ? "Stop reading" : "Listen"}
+      <button type="button" aria-label={speaking ? "Stop reading" : "Listen"} className={action} onClick={toggle}>
+        {speaking ? <StopIcon /> : <SpeakerIcon className="size-[18px]" />}
       </button>
-      <span role="status" className="pt-2 text-sm text-muted">
+      <span role="status" className="text-sm text-muted">
         {problem}
       </span>
     </>
@@ -187,7 +221,8 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      className="pt-2 text-sm text-muted underline"
+      aria-label={label}
+      className={action}
       onClick={() =>
         navigator.clipboard.writeText(text).then(
           () => setLabel("Copied"),
@@ -195,7 +230,7 @@ function CopyButton({ text }: { text: string }) {
         )
       }
     >
-      {label}
+      {label === "Copied" ? <CheckIcon className="size-[18px]" /> : <CopyIcon className="size-[18px]" />}
     </button>
   );
 }
