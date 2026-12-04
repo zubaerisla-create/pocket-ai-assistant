@@ -30,7 +30,7 @@ model=$(sed -n 's/^LOCAL_AI_MODEL=//p' .env | tail -1)
 if [[ -n "$model" ]]; then
   compose+=(--profile model)
   "${compose[@]}" up -d --wait ollama
-  "${compose[@]}" exec -T ollama ollama pull "$model"
+  "${compose[@]}" exec -T ollama ollama pull "$model" </dev/null
 fi
 "${compose[@]}" up -d --wait
 EOF
