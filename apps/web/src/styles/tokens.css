@@ -1,12 +1,15 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #faf9f7;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --sidebar: #f3f1ed;
-  --text: #1f1d1a;
-  --text-muted: #66615a;
-  --border: #e4e0d9;
+  --sidebar: #f9f9f9;
+  --bubble: #f4f4f4;
+  --hover: #ececec;
+  --active: #e3e3e3;
+  --text: #0d0d0d;
+  --text-muted: #5d5d5d;
+  --border: #e5e5e5;
   --accent: #0f5f59;
   --on-accent: #ffffff;
   --danger: #b3261e;
@@ -14,12 +17,15 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #171614;
-  --surface: #211f1d;
-  --sidebar: #1c1a18;
-  --text: #ece9e4;
-  --text-muted: #a8a29a;
-  --border: #34312d;
+  --bg: #212121;
+  --surface: #303030;
+  --sidebar: #181818;
+  --bubble: #303030;
+  --hover: #2f2f2f;
+  --active: #383838;
+  --text: #ececec;
+  --text-muted: #afafaf;
+  --border: #3a3a3a;
   --accent: #6bbfb5;
   --on-accent: #10211f;
   --danger: #f2867e;
@@ -29,12 +35,15 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --bg: #171614;
-    --surface: #211f1d;
-    --sidebar: #1c1a18;
-    --text: #ece9e4;
-    --text-muted: #a8a29a;
-    --border: #34312d;
+    --bg: #212121;
+    --surface: #303030;
+    --sidebar: #181818;
+    --bubble: #303030;
+    --hover: #2f2f2f;
+    --active: #383838;
+    --text: #ececec;
+    --text-muted: #afafaf;
+    --border: #3a3a3a;
     --accent: #6bbfb5;
     --on-accent: #10211f;
     --danger: #f2867e;
@@ -45,6 +54,9 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-sidebar: var(--sidebar);
+  --color-bubble: var(--bubble);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
   --color-text: var(--text);
   --color-muted: var(--text-muted);
   --color-border: var(--border);
@@ -53,7 +65,7 @@
   --color-danger: var(--danger);
   --font-sans: ui-sans-serif, system-ui, "Noto Sans Bengali", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --radius-control: 6px;
+  --radius-control: 8px;
   --radius-menu: 10px;
-  --radius-composer: 16px;
+  --radius-composer: 28px;
 }

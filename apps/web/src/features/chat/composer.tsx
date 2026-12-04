@@ -1,14 +1,14 @@
 "use client";
 
-import type { ModelInfo } from "@assistant/api-client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { ArrowUpIcon, GlobeIcon, MicIcon, StopIcon, WaveIcon } from "@/components/ui/icons";
 import { useDictation } from "./voice";
 
 type Props = {
-  models: ModelInfo[];
-  modelId: string;
-  onModel: (id: string) => void;
+  /** False when no AI model is available. */
+  ready: boolean;
+  /** A warning about the chosen model. */
+  notice?: string | null;
   busy: boolean;
   useInternet: boolean;
   onInternet: (on: boolean) => void;
@@ -17,15 +17,18 @@ type Props = {
   onLive: () => void;
 };
 
-const MAX_HEIGHT_PX = 220;
+const MAX_HEIGHT_PX = 200;
+const round =
+  "inline-flex size-9 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-30";
+const chip =
+  "inline-flex h-9 items-center gap-1.5 rounded-full border border-border px-3 text-sm text-muted hover:bg-hover";
 
 export function Composer(props: Props) {
-  const { models, modelId, onModel, busy, useInternet, onInternet, onSend, onStop, onLive } = props;
+  const { ready, notice, busy, useInternet, onInternet, onSend, onStop, onLive } = props;
   const [text, setText] = useState("");
   const [language, setLanguage] = useState("bn-BD");
   const dictation = useDictation(language, (heard) => setText((old) => (old ? `${old} ${heard}` : heard)));
   const box = useRef<HTMLTextAreaElement>(null);
-  const notice = models.find((model) => model.id === modelId)?.notice;
 
   useEffect(() => {
     if (!box.current) return;
@@ -34,7 +37,7 @@ export function Composer(props: Props) {
   }, [text]);
 
   function submit() {
-    if (busy || !modelId || !text.trim()) return;
+    if (busy || !ready || !text.trim()) return;
     onSend(text.trim());
     setText("");
   }
@@ -42,6 +45,8 @@ export function Composer(props: Props) {
   function onKeyDown(event: KeyboardEvent) {
     // While someone is still composing a letter (as in Bangla), Enter only confirms it.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    // On phones Enter adds a line; the send button sends.
+    if (window.matchMedia?.("(pointer: coarse)").matches) return;
     event.preventDefault();
     submit();
   }
@@ -49,7 +54,7 @@ export function Composer(props: Props) {
   return (
     <div className="flex flex-col gap-2">
       <form
-        className="flex flex-col gap-2 rounded-composer border border-border bg-surface p-3"
+        className="flex flex-col gap-1 rounded-[28px] border border-border bg-surface px-3 pt-3 pb-2 shadow-[0_2px_12px_rgba(0,0,0,0.06)]"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -58,64 +63,63 @@ export function Composer(props: Props) {
         <textarea
           ref={box}
           aria-label="Message"
-          placeholder="Message…"
+          placeholder="Ask anything"
           rows={1}
           maxLength={16000}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
-          className="resize-none bg-transparent px-1 outline-none"
+          className="max-h-[200px] resize-none bg-transparent px-2 text-base outline-none placeholder:text-muted"
         />
-        <div className="flex flex-wrap items-center gap-3">
-          <select
-            aria-label="AI model"
-            value={modelId}
-            onChange={(event) => onModel(event.target.value)}
-            disabled={models.length === 0}
-            className="min-w-0 rounded-control bg-surface py-1 text-sm text-muted"
-          >
-            {models.length === 0 && <option value="">No AI is available</option>}
-            {models.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.provider} · {model.name}
-              </option>
-            ))}
-          </select>
-          <label className="flex items-center gap-1 text-sm text-muted">
-            <input type="checkbox" checked={useInternet} onChange={(event) => onInternet(event.target.checked)} /> Internet
+        <div className="flex items-center gap-1.5">
+          <label className={`${chip} cursor-pointer has-[:checked]:border-accent has-[:checked]:text-accent`}>
+            <input
+              type="checkbox"
+              checked={useInternet}
+              onChange={(event) => onInternet(event.target.checked)}
+              className="sr-only"
+            />
+            <GlobeIcon className="size-[18px]" />
+            <span className="max-sm:sr-only">Internet</span>
           </label>
-          <span className="flex items-center gap-1 text-sm text-muted">
-            <button type="button" aria-pressed={dictation.listening} onClick={dictation.toggle} className="underline">
-              {dictation.listening ? "Listening… stop" : "Speak"}
-            </button>
-            <select
-              aria-label="Voice language"
-              value={language}
-              disabled={dictation.listening}
-              onChange={(event) => setLanguage(event.target.value)}
-              className="bg-surface"
-            >
-              <option value="bn-BD">বাংলা</option>
-              <option value="en-US">English</option>
-            </select>
-          </span>
+          <span className="flex-1" />
+          <select
+            aria-label="Voice language"
+            value={language}
+            disabled={dictation.listening}
+            onChange={(event) => setLanguage(event.target.value)}
+            className="h-9 rounded-full bg-transparent px-1 text-sm text-muted outline-none"
+          >
+            <option value="bn-BD">বাংলা</option>
+            <option value="en-US">English</option>
+          </select>
           <button
             type="button"
-            disabled={busy || !modelId}
-            onClick={onLive}
-            className="text-sm text-muted underline disabled:opacity-45"
+            aria-label={dictation.listening ? "Stop listening" : "Speak"}
+            aria-pressed={dictation.listening}
+            onClick={dictation.toggle}
+            className={`${round} text-muted hover:bg-hover aria-pressed:bg-danger aria-pressed:text-white`}
           >
-            Live talk
+            <MicIcon className="size-[18px]" />
           </button>
-          <span className="flex-1" />
           {busy ? (
-            <Button look="quiet" onClick={onStop}>
-              Stop
-            </Button>
+            <button type="button" aria-label="Stop" onClick={onStop} className={`${round} bg-text text-bg`}>
+              <StopIcon />
+            </button>
+          ) : text.trim() ? (
+            <button type="submit" aria-label="Send" disabled={!ready} className={`${round} bg-text text-bg`}>
+              <ArrowUpIcon className="size-[18px]" />
+            </button>
           ) : (
-            <Button type="submit" disabled={!modelId || !text.trim()}>
-              Send
-            </Button>
+            <button
+              type="button"
+              aria-label="Live talk"
+              disabled={!ready}
+              onClick={onLive}
+              className={`${round} bg-text text-bg`}
+            >
+              <WaveIcon className="size-[18px]" />
+            </button>
           )}
         </div>
       </form>
@@ -124,7 +128,7 @@ export function Composer(props: Props) {
           {dictation.problem}
         </p>
       )}
-      <p className="text-center text-sm text-muted">{notice ?? "AI can make mistakes. Check important facts."}</p>
+      <p className="text-center text-xs text-muted">{notice ?? "AI can make mistakes. Check important facts."}</p>
     </div>
   );
 }

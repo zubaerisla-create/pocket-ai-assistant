@@ -105,13 +105,11 @@ describe("composer", () => {
   const onSend = vi.fn();
   const onStop = vi.fn();
   const onInternet = vi.fn();
-  const models = [{ id: "m", name: "Lite", provider: "Google", notice: "Test only." }];
   const show = (busy = false) =>
     render(
       <Composer
-        models={models}
-        modelId="m"
-        onModel={vi.fn()}
+        ready
+        notice="Test only."
         busy={busy}
         useInternet={false}
         onInternet={onInternet}
@@ -129,6 +127,15 @@ describe("composer", () => {
     expect(onSend).not.toHaveBeenCalled();
     await userEvent.type(box, "{Enter}");
     expect(onSend).toHaveBeenCalledWith("one\ntwo");
+  });
+
+  it("shows Send only once there is text, and Live talk before", async () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Live talk" })).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Message"), "hi");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledWith("hi");
   });
 
   it("uses the internet only when chosen", async () => {
