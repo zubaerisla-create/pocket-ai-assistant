@@ -685,7 +685,11 @@ async fn each_step_is_shown_live_and_saved_with_the_answer(pool: PgPool) {
     assert_eq!(memories["items"][0]["text"], "my bike is red");
 
     // The saved memory is found again, numbered as a source.
-    let events = read(site.send(&user, &chat, "What colour is my bike?", "key-00002").await).await;
+    let events = read(
+        site.send(&user, &chat, "What colour is my bike?", "key-00002")
+            .await,
+    )
+    .await;
     assert!(names(&events).contains(&"sources"));
     assert!(events.contains("\"quality\":\"yours\""));
     let saved = site.messages(&user, &chat).await;
@@ -695,7 +699,10 @@ async fn each_step_is_shown_live_and_saved_with_the_answer(pool: PgPool) {
         .iter()
         .map(|step| step["id"].as_str().unwrap())
         .collect();
-    assert_eq!(steps, ["route", "local", "retrieve", "verify", "write", "check"]);
+    assert_eq!(
+        steps,
+        ["route", "local", "retrieve", "verify", "write", "check"]
+    );
     assert_eq!(saved[3]["activity"]["sources"][0]["title"], "Your memory");
 
     // A finished answer replays its steps too.
@@ -730,7 +737,12 @@ async fn memory_and_documents_belong_to_their_owner(pool: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let text = "Our office opens at nine in the morning and closes at five. ".repeat(30);
     let (status, document) = site
-        .json(&me, "POST", "/documents", json!({"title": "Office", "text": text}))
+        .json(
+            &me,
+            "POST",
+            "/documents",
+            json!({"title": "Office", "text": text}),
+        )
         .await;
     assert_eq!(status, StatusCode::CREATED);
     let chunks: i64 = sqlx::query_scalar("SELECT count(*) FROM document_chunks")
