@@ -3,5 +3,7 @@ pub mod catalog;
 pub mod conversations;
 pub mod generation;
 pub mod news;
+pub mod search;
+pub mod speech;
 pub mod usage;
 pub mod users;

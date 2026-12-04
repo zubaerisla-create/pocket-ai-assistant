@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 // Not in TypeScript's own types yet.
-type Recognition = {
+export type Recognition = {
   lang: string;
   interimResults: boolean;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
@@ -14,15 +14,16 @@ type Recognition = {
   abort: () => void;
 };
 
-function recognitionClass(): (new () => Recognition) | undefined {
+export function recognitionClass(): (new () => Recognition) | undefined {
   if (typeof window === "undefined") return undefined;
   const found = window as unknown as Record<string, (new () => Recognition) | undefined>;
   return found.SpeechRecognition ?? found.webkitSpeechRecognition;
 }
 
-const MIC_ERRORS: Record<string, string> = {
+export const MIC_ERRORS: Record<string, string> = {
   "not-allowed": "Allow the microphone in your browser first.",
   "no-speech": "I did not hear anything.",
+  server: "Our server could not hear you. Please try again.",
   network: "Voice typing needs the internet.",
 };
 
@@ -79,9 +80,9 @@ export function speakable(markdown: string): string {
     .trim();
 }
 
-/** Says why it could not speak, or an empty text. */
-export function speak(markdown: string, onEnd: () => void): string {
-  const text = speakable(markdown);
+/** Says why the browser could not speak, or an empty text. */
+export function speakInBrowser(text: string, onEnd: () => void): string {
+  if (!("speechSynthesis" in window)) return "This browser cannot read aloud.";
   const isBangla = /[ঀ-৿]/.test(text);
   const language = isBangla ? "bn" : "en";
   const voice = speechSynthesis.getVoices().find((found) => found.lang.toLowerCase().startsWith(language));
@@ -91,7 +92,6 @@ export function speak(markdown: string, onEnd: () => void): string {
   speech.lang = voice?.lang ?? language;
   speech.onend = onEnd;
   speech.onerror = onEnd;
-  speechSynthesis.cancel();
   speechSynthesis.speak(speech);
   return "";
 }

@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: docker build -f infrastructure/docker/api.Dockerfile -t "pocket-api:$GITHUB_SHA" .
       - run: docker build -f infrastructure/docker/web.Dockerfile -t "pocket-web:$GITHUB_SHA" .
-      - run: docker save "pocket-api:$GITHUB_SHA" "pocket-web:$GITHUB_SHA" | gzip > images.tar.gz
+      - run: docker build -f infrastructure/ai/piper.Dockerfile -t "pocket-piper:$GITHUB_SHA" infrastructure/ai
+      - run: docker save "pocket-api:$GITHUB_SHA" "pocket-web:$GITHUB_SHA" "pocket-piper:$GITHUB_SHA" | gzip > images.tar.gz
       - uses: actions/upload-artifact@v4
         with: { name: images, path: images.tar.gz, retention-days: 5, compression-level: 0 }

@@ -13,6 +13,13 @@ dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 gh run download "$run" --name images --dir "$dir"
 ssh -o BatchMode=yes "$server" 'mkdir -p /opt/pocket && test -f /opt/pocket/.env' || { echo "The server has no /opt/pocket/.env yet."; exit 1; }
 gzip -dc "$dir/images.tar.gz" | gzip -1 | ssh -o BatchMode=yes "$server" 'gunzip | docker load'
-git archive "$tag" compose.yaml compose.prod.yaml infrastructure | ssh -o BatchMode=yes "$server" 'tar -x -C /opt/pocket'
-ssh -o BatchMode=yes "$server" "cd /opt/pocket && sed -i '/^IMAGE_TAG=/d' .env && echo IMAGE_TAG=$tag >> .env && docker compose -f compose.yaml -f compose.prod.yaml up -d --wait"
+git archive "$tag" compose.yaml compose.ai.yaml compose.prod.yaml infrastructure | ssh -o BatchMode=yes "$server" 'tar -x -C /opt/pocket'
+# Voices, once. Run ./scripts/local-ai.sh on this computer first to download them.
+ssh -o BatchMode=yes "$server" 'test -d /opt/pocket/data/ai/piper' || {
+  [[ -f data/ai/piper/bn_BD-google-medium.onnx ]] || { echo "The voice files are missing here."; exit 1; }
+  tar -c --owner=0 --group=0 data/ai/piper | ssh -o BatchMode=yes "$server" 'tar -x --no-same-owner -C /opt/pocket'
+}
+# The local model stays off on a server until LOCAL_AI_MODEL is filled there.
+ssh -o BatchMode=yes "$server" 'cd /opt/pocket && { grep -q ^SEARXNG_SECRET= .env || echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env; grep -q ^LOCAL_AI_MODEL= .env || echo LOCAL_AI_MODEL= >> .env; }'
+ssh -o BatchMode=yes "$server" "cd /opt/pocket && sed -i '/^IMAGE_TAG=/d' .env && echo IMAGE_TAG=$tag >> .env && docker compose -f compose.yaml -f compose.ai.yaml -f compose.prod.yaml up -d --wait"
 echo "Deployed ${tag:0:7}."

@@ -14,11 +14,11 @@ type Method = "POST" | "PATCH" | "DELETE";
 type Options = { body?: unknown; loggedIn?: boolean };
 
 /** Sends a change to the API. `loggedIn` adds the CSRF token. */
-export async function post<T>(path: string): Promise<T> {
+export async function post<T>(path: string, body: unknown = {}): Promise<T> {
   const response = await request(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-CSRF-Token": await csrfToken() },
-    body: "{}",
+    body: JSON.stringify(body),
   });
   return (await response.json()) as T;
 }

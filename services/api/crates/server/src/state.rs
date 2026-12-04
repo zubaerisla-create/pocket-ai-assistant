@@ -1,6 +1,11 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use ai::{fake::Fake, gemini::Gemini};
+use ai::{
+    HearingProvider, SpeechProvider,
+    fake::Fake,
+    gemini::Gemini,
+    local::{Ollama, Piper, Whisper},
+};
 use sqlx::PgPool;
 
 use crate::{
@@ -12,10 +17,13 @@ use crate::{
         catalog::{Catalog, Provider},
         generation::service::GenerationService,
         news::News,
+        search::Search,
         usage::UsageService,
     },
 };
 
+/// The same number as in the database.
+const LOCAL_CONTEXT_TOKENS: u32 = 8192;
 const FREE_TIER_NOTICE: &str =
     "Test only. Google may read and use what you write. Do not share anything personal.";
 
@@ -27,6 +35,8 @@ pub struct AppState {
     pub usage: UsageService,
     pub generation: GenerationService,
     pub limiter: Limiter,
+    pub speech: Option<Arc<dyn SpeechProvider>>,
+    pub hearing: Option<Arc<dyn HearingProvider>>,
     pub settings: Arc<WebSettings>,
 }
 
@@ -45,6 +55,7 @@ impl AppState {
             catalog.clone(),
             usage.clone(),
             News::new(),
+            ai.local.search_url.as_deref().map(Search::new),
             brand,
             crate::modules::generation::service::default_times(),
         );
@@ -55,9 +66,33 @@ impl AppState {
             usage,
             generation,
             limiter,
+            speech: speech(ai)?,
+            hearing: hearing(ai)?,
             pool,
             settings: Arc::new(settings),
         })
+    }
+}
+
+fn hearing(ai: &AiConfig) -> Result<Option<Arc<dyn HearingProvider>>, ApiError> {
+    Ok(match &ai.local.hearing_url {
+        Some(url) => Some(Arc::new(Whisper::new(url).map_err(ApiError::internal)?)),
+        None => None,
+    })
+}
+
+/// Our own voice first. Gemini with free keys only: the budget does not count what speech costs yet.
+fn speech(ai: &AiConfig) -> Result<Option<Arc<dyn SpeechProvider>>, ApiError> {
+    if let Some(url) = &ai.local.speech_url {
+        let piper = Piper::new(url).map_err(ApiError::internal)?;
+        return Ok(Some(Arc::new(piper)));
+    }
+    match &ai.gemini_key {
+        Some(key) if !ai.gemini_paid => {
+            let gemini = Gemini::new(key).map_err(ApiError::internal)?;
+            Ok(Some(Arc::new(gemini)))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -70,6 +105,7 @@ fn providers(ai: &AiConfig) -> Result<HashMap<String, Provider>, ApiError> {
             let provider = Provider {
                 chat: Arc::new(Gemini::new(key).map_err(ApiError::internal)?),
                 free: !ai.gemini_paid,
+                slow: false,
                 notice: (!ai.gemini_paid).then(|| FREE_TIER_NOTICE.to_owned()),
             };
             providers.insert("gemini".to_owned(), provider);
@@ -77,12 +113,23 @@ fn providers(ai: &AiConfig) -> Result<HashMap<String, Provider>, ApiError> {
         Some(_) => tracing::warn!("Gemini is off: a paid key needs an AI budget"),
         None => tracing::info!("Gemini is off: no key is set"),
     }
+    if let Some((url, model)) = &ai.local.chat {
+        let ollama = Ollama::new(url, model, LOCAL_CONTEXT_TOKENS).map_err(ApiError::internal)?;
+        let provider = Provider {
+            chat: Arc::new(ollama),
+            free: true,
+            slow: true,
+            notice: None,
+        };
+        providers.insert("local".to_owned(), provider);
+    }
     if ai.fake {
         let provider = Provider {
             chat: Arc::new(Fake {
                 delay: Duration::from_millis(40),
             }),
             free: true,
+            slow: false,
             notice: None,
         };
         providers.insert("fake".to_owned(), provider);

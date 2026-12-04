@@ -1,0 +1,57 @@
+# AI on our own machine. Nothing here is open to the internet.
+# Start: ./scripts/local-ai.sh
+services:
+  api:
+    environment:
+      LOCAL_AI_URL: http://ollama:11434
+      LOCAL_AI_MODEL: ${LOCAL_AI_MODEL-gemma4:e2b}
+      SEARCH_URL: http://search:8080
+      SPEECH_URL: ${SPEECH_URL-http://piper:5000}
+      HEARING_URL: ${HEARING_URL:-}
+      # Turning speech into text is slow without a graphics card.
+      REQUEST_TIMEOUT_SECONDS: 90
+
+  # Only scripts/local-ai.sh starts it. Where LOCAL_AI_MODEL is empty, it stays off.
+  ollama:
+    profiles: [model]
+    image: ollama/ollama:0.40.19
+    environment:
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_MAX_LOADED_MODELS: 1
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+
+  search:
+    image: searxng/searxng:2026.12.1-21ec6283b
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?run scripts/local-ai.sh}
+    volumes: ["./infrastructure/ai/searxng.yml:/etc/searxng/settings.yml:ro"]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  # Off by default: 30 to 109 seconds per sentence on a laptop CPU. With a graphics
+  # card, set HEARING_URL=http://whisper:8080 and COMPOSE_PROFILES=hearing.
+  whisper:
+    profiles: [hearing]
+    image: ghcr.io/ggml-org/whisper.cpp@sha256:2545a37d35177923b7ad4e9e48d3e87620c9fe4f1617b45b42831d4388677e1f
+    entrypoint: ["/app/build/bin/whisper-server"]
+    command: ["-m", "/models/ggml-large-v3-turbo-q5_0.bin", "--host", "0.0.0.0", "--port", "8080", "--convert", "-t", "4"]
+    volumes: ["./data/ai/whisper:/models:ro"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    restart: unless-stopped
+
+  piper:
+    image: pocket-piper
+    build: { context: infrastructure/ai, dockerfile: piper.Dockerfile }
+    volumes: ["./data/ai/piper:/voices:ro"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    restart: unless-stopped
+
+volumes:
+  ollama:

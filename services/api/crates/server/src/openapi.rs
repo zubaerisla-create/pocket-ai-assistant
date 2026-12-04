@@ -6,7 +6,7 @@ use crate::{
     modules::{
         auth::handlers as auth, catalog::handlers as catalog,
         conversations::handlers as conversations, generation::handlers as generation,
-        usage::handlers as usage, users::handlers as users,
+        speech::handlers as speech, usage::handlers as usage, users::handlers as users,
     },
 };
 
@@ -40,7 +40,10 @@ use crate::{
         generation::send,
         generation::status,
         generation::events,
-        generation::cancel
+        generation::cancel,
+        speech::speak,
+        speech::hear,
+        speech::voice
     ),
     components(schemas(ErrorBody))
 )]

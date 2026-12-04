@@ -17,6 +17,8 @@ pub struct Provider {
     pub chat: Arc<dyn ChatProvider>,
     /// A free key: no money is spent, only request limits apply.
     pub free: bool,
+    /// Runs without a graphics card: the first word can take minutes.
+    pub slow: bool,
     /// Shown to people next to the model.
     pub notice: Option<String>,
 }
@@ -43,6 +45,7 @@ pub struct Route {
     pub context_tokens: i32,
     pub max_output_tokens: i32,
     pub chat: Arc<dyn ChatProvider>,
+    pub slow: bool,
     pub price: Price,
 }
 
@@ -103,6 +106,13 @@ impl Catalog {
             .collect())
     }
 
+    pub async fn is_on(&self) -> Result<bool, ApiError> {
+        let on = sqlx::query_scalar!("SELECT enabled FROM ai_switch")
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(on == Some(true))
+    }
+
     /// Checks everything again, because model IDs from clients are not trusted.
     pub async fn route(
         &self,
@@ -110,10 +120,7 @@ impl Catalog {
         model_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<Route, ApiError> {
-        let on = sqlx::query_scalar!("SELECT enabled FROM ai_switch")
-            .fetch_optional(&self.pool)
-            .await?;
-        if on != Some(true) {
+        if !self.is_on().await? {
             return Err(ApiError::AiOff);
         }
         let row = sqlx::query!(
@@ -143,6 +150,7 @@ impl Catalog {
         Ok(Route {
             model_id,
             chat: provider.chat.clone(),
+            slow: provider.slow,
             provider_code: row.provider_code,
             remote_id: row.remote_id,
             context_tokens: row.context_tokens,

@@ -10,6 +10,8 @@ use super::{
     service::{GenerationService, Job},
 };
 
+/// A local AI without a graphics card reads slowly. Still under `Times::total`.
+const SLOW_SILENCE: Duration = Duration::from_secs(240);
 const RETRY_WAIT: Duration = Duration::from_millis(800);
 
 #[derive(Clone, Copy)]
@@ -187,7 +189,12 @@ async fn attempt(
     answer: &mut Answer,
 ) -> Result<Outcome, ProviderError> {
     let mut stream = connect(service, job, answer).await?;
-    let mut silence_ends = Instant::now() + service.times.silence;
+    let silence = if job.slow {
+        service.times.silence.max(SLOW_SILENCE)
+    } else {
+        service.times.silence
+    };
+    let mut silence_ends = Instant::now() + silence;
     let mut tick = interval(service.times.checkpoint);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut saved_bytes = 0;
@@ -205,7 +212,7 @@ async fn attempt(
             }
             event = stream.next() => match event {
                 Some(Ok(ChatEvent::Text(text))) => {
-                    silence_ends = Instant::now() + service.times.silence;
+                    silence_ends = Instant::now() + silence;
                     // PostgreSQL cannot store this character.
                     let text = text.replace('\0', "");
                     answer.text.push_str(&text);

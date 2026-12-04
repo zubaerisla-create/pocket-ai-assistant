@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { speak, speakable, useDictation } from "./voice";
+import { speakInBrowser, speakable, useDictation } from "./voice";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -10,7 +10,7 @@ it("does not read marks, links or code aloud", () => {
 
 it("says when there is no Bangla voice", () => {
   vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "en-US" }], speak: vi.fn(), cancel: vi.fn() });
-  expect(speak("আমি ভালো আছি", vi.fn())).toContain("no Bangla voice");
+  expect(speakInBrowser("আমি ভালো আছি", vi.fn())).toContain("no Bangla voice");
 });
 
 it("types what it heard, and explains a blocked microphone", () => {
