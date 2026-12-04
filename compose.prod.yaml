@@ -17,6 +17,9 @@ services:
     mem_limit: 384m
   nginx:
     mem_limit: 64m
+  # Shares the server with other apps: a hard cap keeps them alive.
+  ollama:
+    mem_limit: 5g
   piper:
     image: pocket-piper:${IMAGE_TAG}
     build: !reset null
