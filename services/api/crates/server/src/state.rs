@@ -15,8 +15,9 @@ use crate::{
     modules::{
         auth::{limiter::Limiter, service::AuthService},
         catalog::{Catalog, Provider},
-        generation::service::GenerationService,
+        generation::service::{GenerationService, Identity},
         knowledge::service::Knowledge,
+        learning::Learning,
         news::News,
         research::Research,
         search::Search,
@@ -37,6 +38,7 @@ pub struct AppState {
     pub usage: UsageService,
     pub generation: GenerationService,
     pub knowledge: Knowledge,
+    pub learning: Learning,
     pub limiter: Limiter,
     pub speech: Option<Arc<dyn SpeechProvider>>,
     pub hearing: Option<Arc<dyn HearingProvider>>,
@@ -55,6 +57,7 @@ impl AppState {
         let usage = UsageService::new(pool.clone(), ai.budget);
         let embedder = embedder(ai)?;
         let knowledge = Knowledge::new(pool.clone(), embedder.clone());
+        let learning = Learning::new(pool.clone(), embedder.clone());
         let generation = GenerationService::new(
             pool.clone(),
             catalog.clone(),
@@ -62,7 +65,11 @@ impl AppState {
             News::new(),
             Research::new(ai.local.search_url.as_deref().map(Search::new), embedder),
             knowledge.clone(),
-            brand,
+            learning.clone(),
+            Identity {
+                name: brand.to_owned(),
+                maker: ai.maker.clone(),
+            },
             crate::modules::generation::service::default_times(),
         );
         let limiter = Limiter::default();
@@ -72,6 +79,7 @@ impl AppState {
             usage,
             generation,
             knowledge,
+            learning,
             limiter,
             speech: speech(ai)?,
             hearing: hearing(ai)?,

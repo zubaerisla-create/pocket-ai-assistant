@@ -28,7 +28,9 @@ pub enum ApiError {
     MessageTooLong,
     #[error("An answer is already being written. Wait or stop it first.")]
     Busy,
-    #[error("You have used your limit for now. Please try again later.")]
+    #[error(
+        "You have used today's limit. It starts again at midnight UTC (6 am in Bangladesh). An admin can raise it."
+    )]
     QuotaExceeded,
     #[error("The AI is turned off right now.")]
     AiOff,

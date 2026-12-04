@@ -8,6 +8,7 @@ use chrono::Utc;
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
+use uuid::Uuid;
 
 use super::{
     live::{Live, LiveEvent},
@@ -15,10 +16,21 @@ use super::{
 };
 use crate::modules::{
     knowledge::service::remember_request,
+    learning::{Recall, about_person},
     research::{
-        Activity, Found, Report, Request, SourceRef, Step, StepState, evaluate, text::shorten,
+        Activity, Found, Report, Request, SourceRef, Step, StepState, evaluate, router::Intent,
+        text::shorten,
     },
 };
+
+/// What was found before writing.
+struct Prepared {
+    found: Found,
+    /// More instructions for the AI.
+    extra: String,
+    /// An answer learned earlier for the same question.
+    reuse: Option<Recall>,
+}
 
 /// Under the lease, so research never needs a checkpoint of its own.
 const RESEARCH_TIME: Duration = Duration::from_secs(45);
@@ -161,9 +173,30 @@ pub async fn run(service: GenerationService, mut job: Job, live: Arc<Live>) {
         () = live.cancel.cancelled() => None,
         prepared = prepare(&service, &job, &tracker) => Some(prepared),
     };
+    // Learned answers to note, or a new one to keep.
+    let mut reused: Option<Uuid> = None;
+    let mut keep: Option<Vec<SourceRef>> = None;
     let outcome = match prepared {
         None => stopped(&live),
-        Some((found, extra)) => {
+        Some(_) if job.plan.intent == Intent::Identity => {
+            let text = service.identity.answer(job.plan.language);
+            give(&live, &tracker, &mut answer, text, "Answered who I am")
+        }
+        Some(Prepared {
+            reuse: Some(recall),
+            ..
+        }) if recall.same => {
+            tracker.sources(recall.sources.clone());
+            reused = Some(recall.id);
+            give(
+                &live,
+                &tracker,
+                &mut answer,
+                recall.answer,
+                "Gave the answer it learned earlier",
+            )
+        }
+        Some(Prepared { found, extra, .. }) => {
             job.request.system.push_str(&extra);
             tracker.step(Step::new(
                 "write",
@@ -178,7 +211,12 @@ pub async fn run(service: GenerationService, mut job: Job, live: Arc<Live>) {
                 _ => Step::new("write", StepState::Warning, "The answer stopped early", ""),
             });
             if matches!(outcome, Outcome::Finished(_)) && !found.sources.is_empty() {
-                tracker.step(check(&job.question, &answer.text, &found));
+                let checked = check(&job.question, &answer.text, &found);
+                // Kept for everyone only when the answer mostly holds up.
+                if job.plan.use_web && checked.items.len() <= 1 {
+                    keep = Some(found.sources.clone());
+                }
+                tracker.step(checked);
             }
             outcome
         }
@@ -201,6 +239,9 @@ pub async fn run(service: GenerationService, mut job: Job, live: Arc<Live>) {
             }
         }
     }
+    if saved {
+        learn_later(&service, &job, &answer.text, reused, keep);
+    }
     live.push(if saved {
         outcome.event()
     } else {
@@ -213,8 +254,72 @@ pub async fn run(service: GenerationService, mut job: Job, live: Arc<Live>) {
     service.forget_later(job.generation_id);
 }
 
-/// Understands the question, then finds evidence. Returns more instructions for the AI.
-async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> (Found, String) {
+/// Gives an answer we already have, without the AI.
+fn give(live: &Live, tracker: &Tracker, answer: &mut Answer, text: String, title: &str) -> Outcome {
+    tracker.step(Step::new("write", StepState::Done, title, ""));
+    answer.usage = Some(Usage::default());
+    answer.text.clone_from(&text);
+    live.push(LiveEvent::Delta { text });
+    Outcome::Finished(Finish::Complete)
+}
+
+/// Saves what this answer taught, after it is shown.
+fn learn_later(
+    service: &GenerationService,
+    job: &Job,
+    answer: &str,
+    reused: Option<Uuid>,
+    keep: Option<Vec<SourceRef>>,
+) {
+    if reused.is_none() && keep.is_none() {
+        return;
+    }
+    let learning = service.learning.clone();
+    let message_id = job.assistant_message_id;
+    let (question, answer, plan) = (job.question.clone(), answer.to_owned(), job.plan);
+    tokio::spawn(async move {
+        let result = match (reused, keep) {
+            (Some(id), _) => learning.used(message_id, id).await,
+            (None, Some(sources)) => {
+                learning
+                    .keep(message_id, &question, &answer, &sources, plan)
+                    .await
+            }
+            (None, None) => Ok(()),
+        };
+        if let Err(error) = result {
+            tracing::warn!(%error, "what the answer taught could not be saved");
+        }
+    });
+}
+
+/// Keeps lasting facts the person tells about themselves.
+async fn learn_about_person(service: &GenerationService, job: &Job, tracker: &Tracker) {
+    let mut saved = Vec::new();
+    for fact in about_person(&job.question) {
+        match service.knowledge.remember_once(job.user_id, &fact).await {
+            Ok(true) => saved.push(fact),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%error, "a fact about the person could not be saved"),
+        }
+    }
+    if !saved.is_empty() {
+        tracker.step(
+            Step::new(
+                "learn",
+                StepState::Done,
+                "Learned something about you",
+                shorten(&saved.join(" · "), 160),
+            )
+            .with_items(vec![
+                "Saved to your memory. You can remove it in Settings.".to_owned(),
+            ]),
+        );
+    }
+}
+
+/// Understands the question, then finds evidence.
+async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> Prepared {
     tracker.step(Step::new(
         "route",
         StepState::Done,
@@ -247,11 +352,17 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> (
                 ));
             }
         }
+    } else {
+        learn_about_person(service, job, tracker).await;
     }
     if job.evidence_bytes == 0 {
-        return (Found::default(), extra);
+        return Prepared {
+            found: Found::default(),
+            extra,
+            reuse: None,
+        };
     }
-    let known = service
+    let mut known = service
         .knowledge
         .items(job.user_id)
         .await
@@ -259,6 +370,35 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> (
             tracing::warn!(%error, "saved knowledge could not be read");
             Vec::new()
         });
+    // Questions about the world may have been answered before.
+    if job.plan.use_web {
+        match service.learning.recall(&job.question, job.plan).await {
+            Ok(Some(recall)) if recall.same => {
+                tracker.step(Step::new(
+                    "recall",
+                    StepState::Done,
+                    "Found this in what it learned before",
+                    format!("Asked before: {}", shorten(&recall.question, 100)),
+                ));
+                return Prepared {
+                    found: Found::default(),
+                    extra,
+                    reuse: Some(recall),
+                };
+            }
+            Ok(Some(recall)) => {
+                tracker.step(Step::new(
+                    "recall",
+                    StepState::Done,
+                    "Found related research it did before",
+                    shorten(&recall.question, 100),
+                ));
+                known.push(recall.as_known());
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, "learned answers could not be read"),
+        }
+    }
     let request = Request {
         question: &job.question,
         plan: job.plan,
@@ -281,7 +421,11 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> (
         }
     };
     extra.push_str(&found.prompt);
-    (found, extra)
+    Prepared {
+        found,
+        extra,
+        reuse: None,
+    }
 }
 
 /// The quality check of a finished answer.

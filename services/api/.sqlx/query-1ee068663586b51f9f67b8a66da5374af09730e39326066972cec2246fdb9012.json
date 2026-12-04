@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE generations g SET status = 'interrupted', error_code = 'interrupted',\n                    finished_at = now()\n             FROM ai_models m\n             WHERE m.id = g.model_id AND g.status = 'running' AND g.lease_expires_at < now()\n             RETURNING g.id, g.user_id, g.model_id, g.assistant_message_id,\n                       g.reserved_micros, g.started_at, m.provider_code",
+  "query": "UPDATE generations g SET status = 'interrupted', error_code = 'interrupted',\n                    finished_at = now()\n             FROM ai_models m\n             WHERE m.id = g.model_id AND g.status = 'running' AND g.lease_expires_at < now()\n             RETURNING g.id, g.user_id, g.model_id, g.assistant_message_id,\n                       g.reserved_micros, g.reserved_tokens, g.started_at, m.provider_code",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "reserved_tokens",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "generations",
+            "name": "reserved_tokens"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "started_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "provider_code",
         "type_info": "Text",
         "origin": {
@@ -91,8 +102,9 @@
       true,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "021a763c4cb8386052b33a8fc5619a3b38071e2f6f353119f4151f83983deeca"
+  "hash": "1ee068663586b51f9f67b8a66da5374af09730e39326066972cec2246fdb9012"
 }

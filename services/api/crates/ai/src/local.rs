@@ -28,6 +28,9 @@ fn address(base: &str, path: &str) -> String {
     format!("{}{path}", base.trim_end_matches('/'))
 }
 
+/// Loading a model from disk takes seconds, so it stays in memory between questions.
+const KEEP_LOADED: &str = "24h";
+
 pub struct Ollama {
     client: reqwest::Client,
     url: String,
@@ -61,7 +64,7 @@ impl Ollama {
             "stream": true,
             // Thinking would make people wait too long without a graphics card.
             "think": false,
-            "keep_alive": "30m",
+            "keep_alive": KEEP_LOADED,
             "options": {
                 "num_ctx": self.context_tokens,
                 "num_predict": request.max_output_tokens,
@@ -205,7 +208,7 @@ impl EmbeddingProvider for OllamaEmbed {
             .client
             .post(&self.url)
             .timeout(Duration::from_secs(60))
-            .json(&json!({"model": self.model, "input": texts, "keep_alive": "30m"}))
+            .json(&json!({"model": self.model, "input": texts, "keep_alive": KEEP_LOADED}))
             .send()
             .await
             .map_err(|_| ProviderError::Unavailable)?;

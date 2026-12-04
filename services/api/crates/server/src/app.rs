@@ -15,7 +15,10 @@ use tracing::Level;
 use crate::{
     error::ApiError,
     http::{health, middleware as own},
-    modules::{auth, catalog, conversations, generation, knowledge, speech, usage, users},
+    modules::{
+        admin, auth, catalog, conversations, generation, keys, knowledge, learning, speech, usage,
+        users,
+    },
     state::AppState,
 };
 
@@ -30,11 +33,16 @@ pub fn router(state: AppState, request_timeout: Duration) -> Router {
         .merge(conversations::handlers::routes())
         .merge(generation::handlers::routes())
         .merge(knowledge::handlers::routes())
+        .merge(learning::handlers::routes())
+        .merge(keys::routes())
+        .merge(admin::routes())
         .merge(speech::handlers::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::extract::same_origin,
-        ));
+        ))
+        // Other apps send a key, not cookies, so they need no same-site check.
+        .merge(keys::openai::routes());
     let routes = Router::new()
         .nest("/api/v1", api)
         .route("/health/live", get(health::live))

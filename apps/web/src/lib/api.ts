@@ -1,6 +1,15 @@
 import "server-only";
 
 import type {
+  AdminUser,
+  AdminUserList,
+  ApiKeyInfo,
+  ApiKeyList,
+  LearnedAnswer,
+  LearnedList,
+  MyUsage,
+  Overview,
+  PlanLimits,
   Conversation,
   ConversationList,
   DocumentInfo,
@@ -63,4 +72,29 @@ export async function getMemories(): Promise<Memory[]> {
 
 export async function getDocuments(): Promise<DocumentInfo[]> {
   return (await read<DocumentList>("/documents"))?.items ?? [];
+}
+
+export function getUsage(): Promise<MyUsage | null> {
+  return read<MyUsage>("/me/usage");
+}
+
+export async function getKeys(): Promise<ApiKeyInfo[]> {
+  return (await read<ApiKeyList>("/keys"))?.items ?? [];
+}
+
+/** Null for people who are not admins. */
+export function getOverview(): Promise<Overview | null> {
+  return read<Overview>("/admin/overview");
+}
+
+export async function getAdminUsers(): Promise<AdminUser[]> {
+  return (await read<AdminUserList>("/admin/users"))?.items ?? [];
+}
+
+export function getPlan(): Promise<PlanLimits | null> {
+  return read<PlanLimits>("/admin/plan");
+}
+
+export async function getLearned(): Promise<LearnedAnswer[]> {
+  return (await read<LearnedList>("/admin/learned"))?.items ?? [];
 }

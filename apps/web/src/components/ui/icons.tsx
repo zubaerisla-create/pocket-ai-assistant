@@ -67,6 +67,18 @@ export const CopyIcon = (p: Props) => (
     <path d="M5 15V6a2 2 0 0 1 2-2h8" />
   </Icon>
 );
+export const ThumbUpIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Z" />
+    <path d="M7 10 11 3a2 2 0 0 1 3 1.7V9h5a2 2 0 0 1 2 2.3l-1.3 8A2 2 0 0 1 17.7 21H7" />
+  </Icon>
+);
+export const ThumbDownIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M17 14V3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-3Z" />
+    <path d="M17 14 13 21a2 2 0 0 1-3-1.7V15H5a2 2 0 0 1-2-2.3l1.3-8A2 2 0 0 1 6.3 3H17" />
+  </Icon>
+);
 export const CheckIcon = (p: Props) => (
   <Icon {...p}>
     <path d="m5 12 5 5 9-10" />

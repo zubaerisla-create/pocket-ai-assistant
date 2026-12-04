@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, title, last_message_at FROM conversations\n         WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL\n           AND active_leaf_id IS NOT NULL\n           AND ($2::timestamptz IS NULL OR (last_message_at, id) < ($2, $3::uuid))\n         ORDER BY last_message_at DESC, id DESC LIMIT $4",
+  "query": "SELECT id, title, last_message_at FROM conversations\n         WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL\n           AND active_leaf_id IS NOT NULL AND NOT via_api\n           AND ($2::timestamptz IS NULL OR (last_message_at, id) < ($2, $3::uuid))\n         ORDER BY last_message_at DESC, id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -51,5 +51,5 @@
       false
     ]
   },
-  "hash": "8926ca5b64bd8131e695646abbe8760d115c467db1ae99ecf45d85e5201344d6"
+  "hash": "45f0a400f3f266a3d0b3d84985f512282f2de094005e3df7928f4d2dbfc00b43"
 }

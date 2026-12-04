@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO conversations (user_id) VALUES ($1) RETURNING id, title, last_message_at",
+  "query": "INSERT INTO conversations (user_id, via_api) VALUES ($1, $2)\n         RETURNING id, title, last_message_at",
   "describe": {
     "columns": [
       {
@@ -39,7 +39,8 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Bool"
       ]
     },
     "nullable": [
@@ -48,5 +49,5 @@
       false
     ]
   },
-  "hash": "35c597b2c652945de51707d4a6020c7c14d341361845adb358de3060cc4e7745"
+  "hash": "1b1da262564c69ac95472daf10b4da6b482af8046aea0ad7e3feb0fa730a980e"
 }

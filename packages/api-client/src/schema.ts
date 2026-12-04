@@ -4,6 +4,102 @@
  */
 
 export interface paths {
+    "/api/v1/admin/learned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["learned"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/learned/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["forget_learned"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["plan"];
+        put: operations["update_plan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["users"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_user"];
+        trace?: never;
+    };
     "/api/v1/auth/csrf": {
         parameters: {
             query?: never;
@@ -308,6 +404,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_keys"];
+        put?: never;
+        post: operations["create_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revoke_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -388,6 +516,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/messages/{id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bad answers are not given again to anyone. */
+        post: operations["rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/models": {
         parameters: {
             query?: never;
@@ -396,6 +541,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["models"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/openai/chat/completions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["chat_completions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/openai/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["openai_models"];
         put?: never;
         post?: never;
         delete?: never;
@@ -495,9 +672,73 @@ export interface components {
             sources: components["schemas"]["SourceRef"][];
             steps: components["schemas"]["Step"][];
         };
+        AdminUser: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Set by an admin. Empty: the plan's limit.
+             */
+            custom_request_limit?: number | null;
+            /** Format: int64 */
+            custom_token_limit?: number | null;
+            disabled: boolean;
+            display_name: string;
+            email: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_active_at?: string | null;
+            /**
+             * Format: int32
+             * @description What applies now: the person's own limit, or the plan's.
+             */
+            request_limit: number;
+            /** Format: int32 */
+            requests_today: number;
+            /** @description "user" or "admin". */
+            role: string;
+            /** Format: int64 */
+            token_limit: number;
+            /** Format: int64 */
+            tokens_this_month: number;
+            /** Format: int64 */
+            tokens_today: number;
+        };
+        AdminUserList: {
+            items: components["schemas"]["AdminUser"][];
+        };
+        ApiKeyInfo: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            name: string;
+            /** @description The first letters of the key. */
+            prefix: string;
+        };
+        ApiKeyList: {
+            items: components["schemas"]["ApiKeyInfo"][];
+        };
         ChangePasswordRequest: {
             current_password: string;
             new_password: string;
+        };
+        ChatMessageIn: {
+            /** @description Text, or a list of parts such as `{"type": "text", "text": "Hi"}`. */
+            content: Record<string, never>;
+            /** @description "system", "user" or "assistant". */
+            role: string;
+        };
+        CompletionRequest: {
+            messages: components["schemas"]["ChatMessageIn"][];
+            /** @description Ignored: the assistant picks its own model. */
+            model?: string | null;
+            stream?: boolean;
+            /** @description Searches the internet even for questions that do not need it. */
+            web_search?: boolean;
         };
         Conversation: {
             /** Format: uuid */
@@ -509,6 +750,9 @@ export interface components {
         ConversationList: {
             items: components["schemas"]["Conversation"][];
             next_cursor?: string | null;
+        };
+        CreateKeyRequest: {
+            name: string;
         };
         CsrfToken: {
             csrf_token: string;
@@ -571,6 +815,25 @@ export interface components {
         HeardText: {
             text: string;
         };
+        LearnedAnswer: {
+            answer: string;
+            /** Format: int32 */
+            bad: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int32 */
+            good: number;
+            /** Format: uuid */
+            id: string;
+            language: string;
+            question: string;
+            sources: components["schemas"]["SourceRef"][];
+            /** Format: int32 */
+            uses: number;
+        };
+        LearnedList: {
+            items: components["schemas"]["LearnedAnswer"][];
+        };
         LinkRequest: {
             token: string;
         };
@@ -587,6 +850,7 @@ export interface components {
             email_verified: boolean;
             /** Format: uuid */
             id: string;
+            is_admin: boolean;
         };
         Memory: {
             /** Format: date-time */
@@ -612,6 +876,11 @@ export interface components {
             generation_id?: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int32
+             * @description The person's rating of an answer: 1 good, -1 bad.
+             */
+            rating?: number | null;
             /** @description "user" or "assistant". */
             role: string;
             /** @description "running", "complete", "cancelled", "failed" or "interrupted". */
@@ -632,7 +901,7 @@ export interface components {
         MyUsage: {
             /**
              * Format: int64
-             * @description 0 to 100, the larger of money and request use.
+             * @description 0 to 100, the largest of money, request and token use.
              */
             day_percent: number;
             /** Format: int64 */
@@ -641,6 +910,58 @@ export interface components {
             requests_per_day: number;
             /** Format: int32 */
             requests_today: number;
+            /**
+             * Format: date-time
+             * @description When the daily limits start again: midnight UTC.
+             */
+            resets_at: string;
+            /** Format: int64 */
+            tokens_per_day: number;
+            /** Format: int64 */
+            tokens_this_month: number;
+            /** Format: int64 */
+            tokens_today: number;
+        };
+        NewApiKey: components["schemas"]["ApiKeyInfo"] & {
+            /** @description Shown only now. Keep it secret. */
+            key: string;
+        };
+        Overview: {
+            /** Format: int64 */
+            active_today: number;
+            /** Format: int64 */
+            api_keys: number;
+            /**
+             * Format: double
+             * @description Seconds from question to finished answer, today.
+             */
+            average_answer_seconds?: number | null;
+            /** Format: int64 */
+            failed_today: number;
+            /** Format: int64 */
+            learned_answers: number;
+            /** Format: int64 */
+            learned_facts: number;
+            /** Format: int64 */
+            requests_today: number;
+            /** Format: int64 */
+            tokens_today: number;
+            /** Format: int64 */
+            users: number;
+        };
+        /** @description Limits for everyone without their own. */
+        PlanLimits: {
+            /** Format: int32 */
+            daily_request_limit: number;
+            /** Format: int64 */
+            daily_token_limit: number;
+        };
+        RateRequest: {
+            /**
+             * Format: int32
+             * @description 1 good, -1 bad, 0 removes the rating.
+             */
+            rating: number;
         };
         RegisterRequest: {
             /** @description Two-letter country code. */
@@ -714,6 +1035,18 @@ export interface components {
         UpdateMeRequest: {
             display_name: string;
         };
+        UpdateUserRequest: {
+            /**
+             * Format: int32
+             * @description Empty: the plan's limit.
+             */
+            custom_request_limit?: number | null;
+            /** Format: int64 */
+            custom_token_limit?: number | null;
+            disabled: boolean;
+            /** @description "user" or "admin". */
+            role: string;
+        };
         VoiceSettings: {
             /** @description This server can turn speech into text, so the browser need not. */
             hears: boolean;
@@ -727,6 +1060,217 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    learned: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnedList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forget_learned: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanLimits"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanLimits"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    users: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     csrf: {
         parameters: {
             query?: never;
@@ -1325,6 +1869,91 @@ export interface operations {
             };
         };
     };
+    list_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyList"];
+                };
+            };
+        };
+    };
+    create_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateKeyRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewApiKey"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -1543,6 +2172,45 @@ export interface operations {
             };
         };
     };
+    rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     models: {
         parameters: {
             query?: never;
@@ -1558,6 +2226,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelList"];
+                };
+            };
+        };
+    };
+    chat_completions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    openai_models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

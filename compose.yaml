@@ -3,6 +3,7 @@ name: assistant
 x-api-env: &api-env
   LOG_FORMAT: ${LOG_FORMAT:-json}
   APP_NAME: ${APP_NAME:-Pocket}
+  APP_MAKER: ${APP_MAKER:-}
   PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
   ALLOWED_COUNTRIES: ${ALLOWED_COUNTRIES:-BD}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}

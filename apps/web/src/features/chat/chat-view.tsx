@@ -2,7 +2,17 @@
 
 import type { MessageView, ModelInfo } from "@assistant/api-client";
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownIcon, CheckIcon, ChevronDownIcon, CopyIcon, SpeakerIcon, StopIcon } from "@/components/ui/icons";
+import {
+  ArrowDownIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  SpeakerIcon,
+  StopIcon,
+  ThumbDownIcon,
+  ThumbUpIcon,
+} from "@/components/ui/icons";
+import { ApiFailure, send } from "@/lib/browser-api";
 import { TopBar } from "@/features/conversations/sidebar-state";
 import { ActivityPanel, linkCitations, SourceList } from "./activity";
 import { Composer } from "./composer";
@@ -183,6 +193,7 @@ function Message({ message }: { message: ChatMessage }) {
         <div className="-ml-2 flex items-center gap-1 pt-1">
           <CopyButton text={message.text} />
           <ListenButton text={message.text} />
+          {message.saved !== false && <Rating messageId={message.id} initial={message.rating ?? 0} />}
         </div>
       )}
     </div>
@@ -218,6 +229,54 @@ function ListenButton({ text }: { text: string }) {
       <span role="status" className="text-sm text-muted">
         {problem}
       </span>
+    </>
+  );
+}
+
+/** Good answers teach the assistant; a bad one is not given again. */
+function Rating({ messageId, initial }: { messageId: string; initial: number }) {
+  const [rating, setRating] = useState(initial);
+  const [problem, setProblem] = useState("");
+
+  async function rate(wanted: number) {
+    const next = rating === wanted ? 0 : wanted;
+    const before = rating;
+    setRating(next);
+    setProblem("");
+    try {
+      await send("POST", `/messages/${messageId}/rating`, { body: { rating: next }, loggedIn: true });
+    } catch (error) {
+      if (!(error instanceof ApiFailure)) throw error;
+      setRating(before);
+      setProblem("Could not save your rating.");
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Good answer"
+        aria-pressed={rating === 1}
+        className={`${action} ${rating === 1 ? "text-text" : ""}`}
+        onClick={() => void rate(1)}
+      >
+        <ThumbUpIcon className={`size-[18px] ${rating === 1 ? "fill-current" : ""}`} />
+      </button>
+      <button
+        type="button"
+        aria-label="Bad answer"
+        aria-pressed={rating === -1}
+        className={`${action} ${rating === -1 ? "text-text" : ""}`}
+        onClick={() => void rate(-1)}
+      >
+        <ThumbDownIcon className={`size-[18px] ${rating === -1 ? "fill-current" : ""}`} />
+      </button>
+      {problem && (
+        <span role="status" className="text-sm text-danger">
+          {problem}
+        </span>
+      )}
     </>
   );
 }

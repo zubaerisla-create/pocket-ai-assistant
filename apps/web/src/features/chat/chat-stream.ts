@@ -3,7 +3,8 @@ import { ApiFailure, csrfToken, request, send } from "@/lib/browser-api";
 import { readEvents, type SseEvent } from "./sse";
 
 export type StreamHandlers = {
-  onStart: (generationId: string) => void;
+  /** `answerId`: the saved answer's id, for rating it. */
+  onStart: (generationId: string, answerId?: string) => void;
   onText: (text: string, replace: boolean) => void;
   /** A research step started or changed. */
   onStep?: (step: Step) => void;
@@ -63,9 +64,12 @@ async function follow(
         failures = 0;
         lastEventId = event.id;
         if (event.name === "started") {
-          const started = JSON.parse(event.data) as { generation_id: string };
+          const started = JSON.parse(event.data) as {
+            generation_id: string;
+            assistant_message_id?: string | null;
+          };
           generationId = started.generation_id;
-          handlers.onStart(generationId);
+          handlers.onStart(generationId, started.assistant_message_id ?? undefined);
         }
         const end = handle(event, handlers);
         if (end) return end;

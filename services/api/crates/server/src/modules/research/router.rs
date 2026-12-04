@@ -24,6 +24,8 @@ pub enum Intent {
     Current,
     /// A question about the world.
     Facts,
+    /// "Who are you?": answered by us, so a small model cannot claim to be another company's AI.
+    Identity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,7 @@ impl Plan {
             Intent::Personal => "about you",
             Intent::Current => "current events",
             Intent::Facts => "facts",
+            Intent::Identity => "about me",
         };
         let source = if self.use_web {
             "will search the internet"
@@ -74,6 +77,47 @@ const BANGLISH: &[&str] = &[
     "kothay", "kobe", "kemon", "ache", "achen", "hobe", "korbo", "koro", "korte", "korun", "kore",
     "lagbe", "dao", "den", "bolo", "bolen", "eta", "ota", "seta", "jonno", "theke", "ajke", "aj",
     "ekhon", "dam", "daam", "khobor", "bhai", "valo",
+];
+
+/// Questions about the assistant itself.
+const IDENTITY: &[&str] = &[
+    "who are you",
+    "what are you",
+    "what is your name",
+    "whats your name",
+    "your name",
+    "who made you",
+    "who created you",
+    "who built you",
+    "who developed you",
+    "who trained you",
+    "which model are you",
+    "what model are you",
+    "which ai are you",
+    "are you chatgpt",
+    "are you qwen",
+    "are you gemini",
+    "are you gpt",
+    "introduce yourself",
+    "tumi ke",
+    "apni ke",
+    "tui ke",
+    "tomar nam",
+    "apnar nam",
+    "tomake ke",
+    "apnake ke",
+    "tumi ki ai",
+    "tumi kon ai",
+    "tumi kon model",
+    "তুমি কে",
+    "আপনি কে",
+    "তুই কে",
+    "তোমার নাম",
+    "আপনার নাম",
+    "তোমাকে কে",
+    "আপনাকে কে",
+    "তুমি কোন",
+    "আপনি কোন",
 ];
 
 const FRESH: &[&str] = &[
@@ -254,7 +298,10 @@ pub fn plan(question: &str, web_wanted: bool, can_search: bool) -> Plan {
         (this_year - 1..=this_year + 1).any(|year| lower.contains(&year.to_string()));
     let needs_fresh = has(&lower, FRESH) || names_recent_year;
     let is_question = has(&lower, QUESTION);
-    let intent = if needs_fresh {
+    let short = lower.split_whitespace().count() <= 12;
+    let intent = if short && has(&lower, IDENTITY) {
+        Intent::Identity
+    } else if needs_fresh {
         Intent::Current
     } else if has(&lower, PERSONAL) {
         Intent::Personal
@@ -267,9 +314,10 @@ pub fn plan(question: &str, web_wanted: bool, can_search: bool) -> Plan {
     };
     let use_web = can_search
         && match intent {
-            Intent::Current => true,
-            Intent::Facts | Intent::Personal => web_wanted,
-            Intent::Chat => false,
+            // A small local model knows little, so facts are looked up too.
+            Intent::Current | Intent::Facts => true,
+            Intent::Personal => web_wanted,
+            Intent::Chat | Intent::Identity => false,
         };
     Plan {
         language,
@@ -310,11 +358,35 @@ mod tests {
         assert!(!plan("Hello!", true, true).use_web);
         let facts = plan("Who wrote the national anthem of Bangladesh?", false, true);
         assert_eq!(facts.intent, Intent::Facts);
-        assert!(!facts.use_web);
-        assert!(plan("Who wrote the national anthem of Bangladesh?", true, true).use_web);
+        assert!(facts.use_web);
+        assert!(!plan("Who wrote the national anthem of Bangladesh?", true, false).use_web);
         assert_eq!(
             plan("What is my sister's name?", false, true).intent,
             Intent::Personal
+        );
+    }
+
+    #[test]
+    fn questions_about_the_assistant_are_ours() {
+        for question in [
+            "Who are you?",
+            "tumi ke?",
+            "তুমি কে?",
+            "Are you Qwen?",
+            "tomar nam ki",
+        ] {
+            let found = plan(question, true, true);
+            assert_eq!(found.intent, Intent::Identity, "{question}");
+            assert!(!found.use_web);
+        }
+        assert_ne!(
+            plan(
+                "Who are you going to vote for in the long election next year?",
+                false,
+                true
+            )
+            .intent,
+            Intent::Identity
         );
     }
 }

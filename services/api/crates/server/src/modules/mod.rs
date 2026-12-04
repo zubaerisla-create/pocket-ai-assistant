@@ -1,8 +1,11 @@
+pub mod admin;
 pub mod auth;
 pub mod catalog;
 pub mod conversations;
 pub mod generation;
+pub mod keys;
 pub mod knowledge;
+pub mod learning;
 pub mod news;
 pub mod research;
 pub mod search;

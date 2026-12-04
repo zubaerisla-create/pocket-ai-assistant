@@ -93,6 +93,8 @@ pub async fn send(
             use_news: body.use_news,
             model_id: body.model_id,
             idempotency_key: key,
+            history: None,
+            app_rules: None,
         })
         .await?;
     follow(&state, user.id, id, 0).await
