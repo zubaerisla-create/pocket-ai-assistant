@@ -665,3 +665,89 @@ async fn hearing_needs_sound_a_known_language_and_a_provider(pool: PgPool) {
     let (status, _) = site.json(&stranger, "POST", "/speech/heard", good).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn each_step_is_shown_live_and_saved_with_the_answer(pool: PgPool) {
+    let site = Site::new(pool);
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    let events = read(
+        site.send(&user, &chat, "Remember that my bike is red.", "key-00001")
+            .await,
+    )
+    .await;
+    let first = names(&events);
+    assert_eq!(first[..3], ["started", "step", "step"]);
+    assert!(events.contains("\"id\":\"route\""));
+    assert!(events.contains("Saved to your memory"));
+    assert_eq!(*first.last().unwrap(), "completed");
+    let (_, memories) = site.json(&user, "GET", "/memories", Value::Null).await;
+    assert_eq!(memories["items"][0]["text"], "my bike is red");
+
+    // The saved memory is found again, numbered as a source.
+    let events = read(site.send(&user, &chat, "What colour is my bike?", "key-00002").await).await;
+    assert!(names(&events).contains(&"sources"));
+    assert!(events.contains("\"quality\":\"yours\""));
+    let saved = site.messages(&user, &chat).await;
+    let steps: Vec<&str> = saved[3]["activity"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps, ["route", "local", "retrieve", "verify", "write", "check"]);
+    assert_eq!(saved[3]["activity"]["sources"][0]["title"], "Your memory");
+
+    // A finished answer replays its steps too.
+    let id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM generations ORDER BY started_at DESC LIMIT 1",
+    )
+    .fetch_one(&site.pool)
+    .await
+    .unwrap();
+    // A new server has no live events, only what was saved.
+    let fresh = Site::new(site.pool.clone());
+    let request = Request::get(format!("/api/v1/generations/{id}/events"))
+        .header("cookie", format!("session={}", user.token))
+        .body(Body::empty())
+        .unwrap();
+    let replay = read(fresh.app.clone().oneshot(request).await.unwrap()).await;
+    assert_eq!(names(&replay).iter().filter(|n| **n == "step").count(), 6);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn memory_and_documents_belong_to_their_owner(pool: PgPool) {
+    let site = Site::new(pool);
+    let me = site.user("a@x.com").await;
+    let other = site.user("b@x.com").await;
+    let (status, memory) = site
+        .json(&me, "POST", "/memories", json!({"text": "I like tea"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = site
+        .json(&me, "POST", "/memories", json!({"text": "  "}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let text = "Our office opens at nine in the morning and closes at five. ".repeat(30);
+    let (status, document) = site
+        .json(&me, "POST", "/documents", json!({"title": "Office", "text": text}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let chunks: i64 = sqlx::query_scalar("SELECT count(*) FROM document_chunks")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    assert!(chunks >= 2);
+
+    for path in [
+        format!("/memories/{}", memory["id"].as_str().unwrap()),
+        format!("/documents/{}", document["id"].as_str().unwrap()),
+    ] {
+        let (status, _) = site.json(&other, "DELETE", &path, Value::Null).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = site.json(&me, "DELETE", &path, Value::Null).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let (_, list) = site.json(&me, "GET", "/documents", Value::Null).await;
+    assert_eq!(list["items"], json!([]));
+}

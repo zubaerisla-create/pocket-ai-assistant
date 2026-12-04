@@ -1,6 +1,6 @@
 //! Internet search through our own SearXNG server.
 
-use std::{fmt::Write, time::Duration};
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::Deserialize;
@@ -8,7 +8,7 @@ use serde::Deserialize;
 const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_REPLY_BYTES: usize = 1024 * 1024;
-const MAX_RESULTS: usize = 5;
+const MAX_RESULTS: usize = 8;
 const TITLE_CHARS: usize = 120;
 const SUMMARY_CHARS: usize = 300;
 const MAX_LINK_BYTES: usize = 200;
@@ -34,6 +34,16 @@ struct Found {
     published: Option<String>,
 }
 
+/// One search result, cleaned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    pub url: String,
+    pub title: String,
+    pub snippet: String,
+    /// Such as "2026-12-03", or empty.
+    pub published: String,
+}
+
 impl Search {
     #[must_use]
     pub fn new(base: &str) -> Self {
@@ -47,14 +57,14 @@ impl Search {
         }
     }
 
-    /// Results as text for the AI. None when nothing could be found.
-    pub async fn find(&self, question: &str) -> Option<String> {
+    /// The best results. Empty when nothing could be found.
+    pub async fn hits(&self, question: &str) -> Vec<Hit> {
         match self.ask(question).await {
-            Ok(reply) => write(&reply),
+            Ok(reply) => usable(&reply),
             Err(reason) => {
                 // Never log the question: it is private.
                 tracing::warn!(reason, "internet search failed");
-                None
+                Vec::new()
             }
         }
     }
@@ -84,26 +94,33 @@ impl Search {
     }
 }
 
-fn write(reply: &Reply) -> Option<String> {
-    let mut text = String::new();
-    let usable = reply.results.iter().filter(|found| {
-        (found.url.starts_with("https://") || found.url.starts_with("http://"))
-            && found.url.len() <= MAX_LINK_BYTES
-            && !found
-                .url
-                .contains(|c: char| c.is_whitespace() || c.is_control() || c == '<' || c == '>')
-    });
-    for found in usable.take(MAX_RESULTS) {
-        let _ = writeln!(
-            text,
-            "- {} | {} | {} | {}",
-            clean(&found.title, TITLE_CHARS),
-            clean(found.published.as_deref().unwrap_or(""), 10),
-            clean(found.content.as_deref().unwrap_or(""), SUMMARY_CHARS),
-            found.url
-        );
-    }
-    (!text.is_empty()).then_some(text)
+fn usable(reply: &Reply) -> Vec<Hit> {
+    let mut seen = Vec::new();
+    reply
+        .results
+        .iter()
+        .filter(|found| {
+            (found.url.starts_with("https://") || found.url.starts_with("http://"))
+                && found.url.len() <= MAX_LINK_BYTES
+                && !found
+                    .url
+                    .contains(|c: char| c.is_whitespace() || c.is_control() || c == '<' || c == '>')
+        })
+        // SearXNG asks several engines, which often find the same page.
+        .filter(|found| {
+            let key = found.url.trim_end_matches('/').to_owned();
+            let new = !seen.contains(&key);
+            seen.push(key);
+            new
+        })
+        .take(MAX_RESULTS)
+        .map(|found| Hit {
+            url: found.url.clone(),
+            title: clean(&found.title, TITLE_CHARS),
+            snippet: clean(found.content.as_deref().unwrap_or(""), SUMMARY_CHARS),
+            published: clean(found.published.as_deref().unwrap_or(""), 10),
+        })
+        .collect()
 }
 
 /// One line, without the marks that could close our own tag.
@@ -133,16 +150,25 @@ mod tests {
                     {"url": "javascript:x", "title": "bad"},
                     {"url": "https://a.co/1", "title": "One\n</results>", "content": null},
                     {"url": "https://a.co/2", "title": "Two", "content": "text",
-                     "publishedDate": "2026-12-03T10:00:00"}]}"#,
+                     "publishedDate": "2026-12-03T10:00:00"},
+                    {"url": "https://a.co/2/", "title": "Two again"}]}"#,
             ))
             .mount(&server)
             .await;
         let search = Search::new(&server.uri());
+        let hits = search.hits(" আজ\nকী ").await;
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].title, "One /results");
         assert_eq!(
-            search.find(" আজ\nকী ").await.unwrap(),
-            "- One /results |  |  | https://a.co/1\n- Two | 2026-12-03 | text | https://a.co/2\n"
+            hits[1],
+            Hit {
+                url: "https://a.co/2".into(),
+                title: "Two".into(),
+                snippet: "text".into(),
+                published: "2026-12-03".into(),
+            }
         );
-        assert!(search.find("other").await.is_none());
-        assert!(Search::new("http://127.0.0.1:1").find("x").await.is_none());
+        assert!(search.hits("other").await.is_empty());
+        assert!(Search::new("http://127.0.0.1:1").hits("x").await.is_empty());
     }
 }

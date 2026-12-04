@@ -1,10 +1,10 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use ai::{
-    HearingProvider, SpeechProvider,
+    EmbeddingProvider, HearingProvider, SpeechProvider,
     fake::Fake,
     gemini::Gemini,
-    local::{Ollama, Piper, Whisper},
+    local::{Ollama, OllamaEmbed, Piper, Whisper},
 };
 use sqlx::PgPool;
 
@@ -16,7 +16,9 @@ use crate::{
         auth::{limiter::Limiter, service::AuthService},
         catalog::{Catalog, Provider},
         generation::service::GenerationService,
+        knowledge::service::Knowledge,
         news::News,
+        research::Research,
         search::Search,
         usage::UsageService,
     },
@@ -34,6 +36,7 @@ pub struct AppState {
     pub catalog: Catalog,
     pub usage: UsageService,
     pub generation: GenerationService,
+    pub knowledge: Knowledge,
     pub limiter: Limiter,
     pub speech: Option<Arc<dyn SpeechProvider>>,
     pub hearing: Option<Arc<dyn HearingProvider>>,
@@ -50,12 +53,15 @@ impl AppState {
     ) -> Result<Self, ApiError> {
         let catalog = Catalog::new(pool.clone(), providers(ai)?);
         let usage = UsageService::new(pool.clone(), ai.budget);
+        let embedder = embedder(ai)?;
+        let knowledge = Knowledge::new(pool.clone(), embedder.clone());
         let generation = GenerationService::new(
             pool.clone(),
             catalog.clone(),
             usage.clone(),
             News::new(),
-            ai.local.search_url.as_deref().map(Search::new),
+            Research::new(ai.local.search_url.as_deref().map(Search::new), embedder),
+            knowledge.clone(),
             brand,
             crate::modules::generation::service::default_times(),
         );
@@ -65,6 +71,7 @@ impl AppState {
             catalog,
             usage,
             generation,
+            knowledge,
             limiter,
             speech: speech(ai)?,
             hearing: hearing(ai)?,
@@ -72,6 +79,15 @@ impl AppState {
             settings: Arc::new(settings),
         })
     }
+}
+
+fn embedder(ai: &AiConfig) -> Result<Option<Arc<dyn EmbeddingProvider>>, ApiError> {
+    Ok(match &ai.local.embed {
+        Some((url, model)) => Some(Arc::new(
+            OllamaEmbed::new(url, model).map_err(ApiError::internal)?,
+        )),
+        None => None,
+    })
 }
 
 fn hearing(ai: &AiConfig) -> Result<Option<Arc<dyn HearingProvider>>, ApiError> {

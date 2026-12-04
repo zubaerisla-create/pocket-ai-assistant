@@ -3,7 +3,11 @@ import "server-only";
 import type {
   Conversation,
   ConversationList,
+  DocumentInfo,
+  DocumentList,
   Me,
+  Memory,
+  MemoryList,
   MessageList,
   MessageView,
   ModelInfo,
@@ -51,4 +55,12 @@ export async function getConversations(): Promise<Conversation[]> {
 /** Null means it does not exist, or belongs to someone else. */
 export async function getMessages(id: string): Promise<MessageView[] | null> {
   return (await read<MessageList>(`/conversations/${encodeURIComponent(id)}/messages`))?.items ?? null;
+}
+
+export async function getMemories(): Promise<Memory[]> {
+  return (await read<MemoryList>("/memories"))?.items ?? [];
+}
+
+export async function getDocuments(): Promise<DocumentInfo[]> {
+  return (await read<DocumentList>("/documents"))?.items ?? [];
 }

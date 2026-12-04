@@ -47,7 +47,9 @@ Each row says which phase builds it.
 | `GET /generations/{id}` | Status | 3 |
 | `GET /generations/{id}/events` | Reconnect to stream | 3 |
 | `POST /generations/{id}/cancel` | Stop; safe to repeat | 3 |
-| `/memories`, `/devices`, `WS /realtime` | Designed in their phase | 7, 8 |
+| `GET`, `POST /memories`, `DELETE /memories/{id}` | Facts the assistant remembers | 7 |
+| `GET`, `POST /documents`, `DELETE /documents/{id}` | Text the assistant answers from | 7 |
+| `/devices`, `WS /realtime` | Designed in their phase | 8 |
 
 ## Sending a message
 ```json
@@ -57,6 +59,8 @@ Each row says which phase builds it.
 ## Stream events
 ```text
 event: started     data: {"generation_id","user_message_id","assistant_message_id"}
+event: step        data: {"id","title","detail","state","items"}   (same id replaces the older step)
+event: sources     data: {"items": [{"n","title","url","site","published","quality"}]}
 event: delta       data: {"text"}
 event: completed   data: {"finish_reason","usage"}
 event: cancelled   data: {}

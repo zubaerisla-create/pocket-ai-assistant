@@ -204,15 +204,20 @@ fn saved_events(saved: Status) -> impl Stream<Item = Result<Event, Infallible>> 
             retryable: true,
         },
     };
-    let events = [
-        LiveEvent::Started {
-            generation_id: saved.id,
-            user_message_id: saved.user_message_id,
-            assistant_message_id: saved.assistant_message_id,
-        },
-        LiveEvent::Snapshot { text: saved.text },
-        end,
-    ];
+    let activity = saved.activity.map(|json| json.0).unwrap_or_default();
+    let mut events = vec![LiveEvent::Started {
+        generation_id: saved.id,
+        user_message_id: saved.user_message_id,
+        assistant_message_id: saved.assistant_message_id,
+    }];
+    events.extend(activity.steps.into_iter().map(LiveEvent::Step));
+    if !activity.sources.is_empty() {
+        events.push(LiveEvent::Sources {
+            items: activity.sources,
+        });
+    }
+    events.push(LiveEvent::Snapshot { text: saved.text });
+    events.push(end);
     futures_util::stream::iter(
         events
             .into_iter()

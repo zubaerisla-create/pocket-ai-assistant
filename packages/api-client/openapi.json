@@ -488,6 +488,101 @@
         }
       }
     },
+    "/api/v1/documents": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "documents",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "add_document",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentInfo"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{id}": {
+      "delete": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "remove_document",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/generations/{id}": {
       "get": {
         "tags": [
@@ -726,6 +821,101 @@
         }
       }
     },
+    "/api/v1/memories": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "memories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "remember",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RememberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/memories/{id}": {
+      "delete": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "forget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -910,6 +1100,28 @@
   },
   "components": {
     "schemas": {
+      "Activity": {
+        "type": "object",
+        "description": "Saved with each answer.",
+        "required": [
+          "steps",
+          "sources"
+        ],
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            }
+          }
+        }
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -984,6 +1196,62 @@
         ],
         "properties": {
           "password": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "chars",
+          "created_at"
+        ],
+        "properties": {
+          "chars": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentInfo"
+            }
+          }
+        }
+      },
+      "DocumentRequest": {
+        "type": "object",
+        "required": [
+          "title",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Plain text. Read files in the browser first."
+          },
+          "title": {
             "type": "string"
           }
         }
@@ -1169,6 +1437,41 @@
           }
         }
       },
+      "Memory": {
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "MemoryList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Memory"
+            }
+          }
+        }
+      },
       "MessageList": {
         "type": "object",
         "required": [
@@ -1193,6 +1496,17 @@
           "created_at"
         ],
         "properties": {
+          "activity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Activity",
+                "description": "What the assistant did for this answer, and its sources."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -1320,6 +1634,17 @@
           }
         }
       },
+      "RememberRequest": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "ResetRequest": {
         "type": "object",
         "required": [
@@ -1402,6 +1727,47 @@
           }
         }
       },
+      "SourceRef": {
+        "type": "object",
+        "description": "A numbered source. The answer points to it as [n].",
+        "required": [
+          "n",
+          "title",
+          "site",
+          "quality"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "published": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Such as \"2026-12-03\"."
+          },
+          "quality": {
+            "type": "string",
+            "description": "\"trusted\", \"unknown\", \"weak\" or \"yours\"."
+          },
+          "site": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty for the person's own memory and documents."
+          }
+        }
+      },
       "Speech": {
         "type": "object",
         "required": [
@@ -1424,6 +1790,47 @@
             "type": "string"
           }
         }
+      },
+      "Step": {
+        "type": "object",
+        "description": "One thing the assistant did for an answer, shown live.",
+        "required": [
+          "id",
+          "title",
+          "detail",
+          "state"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Such as \"route\", \"search\" or \"check\". A step with the same id replaces the older one."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Details to show when opened, such as each page read."
+          },
+          "state": {
+            "$ref": "#/components/schemas/StepState"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "StepState": {
+        "type": "string",
+        "enum": [
+          "running",
+          "done",
+          "skipped",
+          "warning"
+        ]
       },
       "UpdateMeRequest": {
         "type": "object",

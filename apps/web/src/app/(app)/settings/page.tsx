@@ -8,9 +8,10 @@ import {
   SessionItems,
 } from "@/features/settings/account-actions";
 import { TopBar } from "@/features/conversations/sidebar-state";
+import { DocumentSection, MemorySection } from "@/features/settings/knowledge";
 import { parseTheme, THEME_COOKIE } from "@/features/theme/theme";
 import { ThemePicker } from "@/features/theme/theme-picker";
-import { getMe, getSessions } from "@/lib/api";
+import { getDocuments, getMe, getMemories, getSessions } from "@/lib/api";
 
 function Section({
   title,
@@ -30,7 +31,12 @@ function Section({
 export default async function SettingsPage() {
   const me = await getMe();
   if (!me) redirect("/login");
-  const [sessions, cookieStore] = await Promise.all([getSessions(), cookies()]);
+  const [sessions, memories, documents, cookieStore] = await Promise.all([
+    getSessions(),
+    getMemories(),
+    getDocuments(),
+    cookies(),
+  ]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -47,6 +53,12 @@ export default async function SettingsPage() {
             <ThemePicker
               initial={parseTheme(cookieStore.get(THEME_COOKIE)?.value)}
             />
+          </Section>
+          <Section title="Memory">
+            <MemorySection memories={memories} />
+          </Section>
+          <Section title="Documents">
+            <DocumentSection documents={documents} />
           </Section>
           <Section title="Password">
             <PasswordForm />

@@ -4,6 +4,7 @@ import type { MessageView, ModelInfo } from "@assistant/api-client";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownIcon, CheckIcon, ChevronDownIcon, CopyIcon, SpeakerIcon, StopIcon } from "@/components/ui/icons";
 import { TopBar } from "@/features/conversations/sidebar-state";
+import { ActivityPanel, linkCitations, SourceList } from "./activity";
 import { Composer } from "./composer";
 import { LivePanel } from "./live-panel";
 import { Markdown } from "./markdown";
@@ -163,15 +164,20 @@ function Message({ message }: { message: ChatMessage }) {
     );
   }
   const note = message.note ?? SAVED_NOTES[message.status];
+  const activity = message.activity;
+  const sources = activity?.sources ?? [];
+  const running = message.status === "running";
   return (
     <div className="min-w-0 break-words">
-      {message.text && <Markdown text={message.text} />}
-      {message.status === "running" && !message.text && (
+      {activity && <ActivityPanel activity={activity} running={running} />}
+      {message.text && <Markdown text={linkCitations(message.text, sources)} />}
+      {running && !message.text && !activity?.steps.length && (
         <p className="flex items-center gap-2 text-muted">
           <span aria-hidden="true" className="size-3 rounded-full bg-text motion-safe:animate-pulse" />
           Thinking…
         </p>
       )}
+      {!running && <SourceList sources={sources} />}
       {note && <p className="pt-2 text-sm text-muted">{note}</p>}
       {message.status !== "running" && message.text && (
         <div className="-ml-2 flex items-center gap-1 pt-1">

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memories SET embedding = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b8c58271ff902a3b57f6d9fb6316d8cde7b5ea0d56785ca431d9f6570eea5cdc"
+}
