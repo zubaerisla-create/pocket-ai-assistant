@@ -10,6 +10,8 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::modules::research::{SourceRef, Step};
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum LiveEvent {
@@ -24,6 +26,11 @@ pub enum LiveEvent {
     },
     Delta {
         text: String,
+    },
+    /// A research step started or changed. Same `id`: replaces the older one.
+    Step(Step),
+    Sources {
+        items: Vec<SourceRef>,
     },
     Completed {
         finish_reason: &'static str,
@@ -43,6 +50,8 @@ impl LiveEvent {
             Self::Started { .. } => "started",
             Self::Snapshot { .. } => "snapshot",
             Self::Delta { .. } => "delta",
+            Self::Step(_) => "step",
+            Self::Sources { .. } => "sources",
             Self::Completed { .. } => "completed",
             Self::Cancelled {} => "cancelled",
             Self::Error { .. } => "error",

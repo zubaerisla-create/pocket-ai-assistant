@@ -1,9 +1,13 @@
+import type { SourceRef, Step } from "@assistant/api-client";
 import { ApiFailure, csrfToken, request, send } from "@/lib/browser-api";
 import { readEvents, type SseEvent } from "./sse";
 
 export type StreamHandlers = {
   onStart: (generationId: string) => void;
   onText: (text: string, replace: boolean) => void;
+  /** A research step started or changed. */
+  onStep?: (step: Step) => void;
+  onSources?: (sources: SourceRef[]) => void;
 };
 
 export type StreamEnd =
@@ -84,6 +88,12 @@ function handle(event: SseEvent, handlers: StreamHandlers): StreamEnd | null {
     case "delta":
     case "snapshot":
       handlers.onText((JSON.parse(event.data) as { text: string }).text, event.name === "snapshot");
+      return null;
+    case "step":
+      handlers.onStep?.(JSON.parse(event.data) as Step);
+      return null;
+    case "sources":
+      handlers.onSources?.((JSON.parse(event.data) as { items: SourceRef[] }).items);
       return null;
     case "completed":
       return {

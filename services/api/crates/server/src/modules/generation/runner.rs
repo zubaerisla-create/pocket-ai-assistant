@@ -1,6 +1,10 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
 
 use ai::{ChatEvent, ChatRequest, ChatStream, Finish, ProviderError, Usage};
+use chrono::Utc;
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
@@ -9,6 +13,17 @@ use super::{
     live::{Live, LiveEvent},
     service::{GenerationService, Job},
 };
+use crate::modules::{
+    knowledge::service::remember_request,
+    research::{
+        Activity, Found, Report, Request, SourceRef, Step, StepState, evaluate, text::shorten,
+    },
+};
+
+/// Under the lease, so research never needs a checkpoint of its own.
+const RESEARCH_TIME: Duration = Duration::from_secs(45);
+/// Room for the rules around the evidence.
+const EVIDENCE_RULES_BYTES: usize = 1200;
 
 /// A local AI without a graphics card reads slowly. Still under `Times::total`.
 const SLOW_SILENCE: Duration = Duration::from_secs(240);
@@ -112,16 +127,70 @@ pub struct Answer {
     pub may_cost: bool,
 }
 
-pub async fn run(service: GenerationService, job: Job, live: Arc<Live>) {
+/// Shows each step live and keeps them for saving.
+struct Tracker {
+    live: Arc<Live>,
+    activity: Mutex<Activity>,
+}
+
+impl Tracker {
+    fn activity(&self) -> MutexGuard<'_, Activity> {
+        self.activity.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Report for Tracker {
+    fn step(&self, step: Step) {
+        self.activity().upsert(step.clone());
+        self.live.push(LiveEvent::Step(step));
+    }
+
+    fn sources(&self, sources: Vec<SourceRef>) {
+        self.activity().sources.clone_from(&sources);
+        self.live.push(LiveEvent::Sources { items: sources });
+    }
+}
+
+pub async fn run(service: GenerationService, mut job: Job, live: Arc<Live>) {
+    let tracker = Tracker {
+        live: live.clone(),
+        activity: Mutex::default(),
+    };
     let mut answer = Answer::default();
-    let outcome = produce(&service, &job, &live, &mut answer).await;
+    let prepared = tokio::select! {
+        () = live.cancel.cancelled() => None,
+        prepared = prepare(&service, &job, &tracker) => Some(prepared),
+    };
+    let outcome = match prepared {
+        None => stopped(&live),
+        Some((found, extra)) => {
+            job.request.system.push_str(&extra);
+            tracker.step(Step::new(
+                "write",
+                StepState::Running,
+                "Writing the answer",
+                "",
+            ));
+            let outcome = produce(&service, &job, &live, &mut answer).await;
+            tracker.step(match outcome {
+                Outcome::Finished(_) => Step::new("write", StepState::Done, "Wrote the answer", ""),
+                Outcome::Cancelled => Step::new("write", StepState::Skipped, "Stopped", ""),
+                _ => Step::new("write", StepState::Warning, "The answer stopped early", ""),
+            });
+            if matches!(outcome, Outcome::Finished(_)) && !found.sources.is_empty() {
+                tracker.step(check(&job.question, &answer.text, &found));
+            }
+            outcome
+        }
+    };
     if let Some(code) = outcome.error_code() {
         tracing::warn!(generation_id = %job.generation_id, code, "answer did not finish");
     }
+    let activity = tracker.activity().clone();
     // Saved before the last event, so a reload shows the same thing.
     let mut saved = false;
     for attempt in 1..=5_u32 {
-        match service.finish(&job, &answer, outcome).await {
+        match service.finish(&job, &answer, outcome, &activity).await {
             Ok(()) => {
                 saved = true;
                 break;
@@ -142,6 +211,112 @@ pub async fn run(service: GenerationService, job: Job, live: Arc<Live>) {
         }
     });
     service.forget_later(job.generation_id);
+}
+
+/// Understands the question, then finds evidence. Returns more instructions for the AI.
+async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> (Found, String) {
+    tracker.step(Step::new(
+        "route",
+        StepState::Done,
+        "Understood the question",
+        job.plan.describe(),
+    ));
+    let mut extra = String::new();
+    if let Some(fact) = remember_request(&job.question) {
+        match service.knowledge.remember(job.user_id, &fact).await {
+            Ok(_) => {
+                tracker.step(Step::new(
+                    "memory",
+                    StepState::Done,
+                    "Saved to your memory",
+                    shorten(&fact, 120),
+                ));
+                extra = format!(
+                    "\n\nThis was just saved to the person's memory: \"{}\". Confirm it in \
+                     one short sentence.",
+                    fact.replace(['<', '>', '"'], " ")
+                );
+            }
+            Err(error) => {
+                tracing::warn!(%error, "memory could not be saved");
+                tracker.step(Step::new(
+                    "memory",
+                    StepState::Warning,
+                    "Could not save to your memory",
+                    "It may be full. Remove old items in Settings.",
+                ));
+            }
+        }
+    }
+    if job.evidence_bytes == 0 {
+        return (Found::default(), extra);
+    }
+    let known = service
+        .knowledge
+        .items(job.user_id)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "saved knowledge could not be read");
+            Vec::new()
+        });
+    let request = Request {
+        question: &job.question,
+        plan: job.plan,
+        known,
+        budget_bytes: job.evidence_bytes.saturating_sub(EVIDENCE_RULES_BYTES),
+        today: Utc::now().date_naive(),
+    };
+    let found = match tokio::time::timeout(RESEARCH_TIME, service.research.gather(request, tracker))
+        .await
+    {
+        Ok(found) => found,
+        Err(_) => {
+            tracker.step(Step::new(
+                "research",
+                StepState::Warning,
+                "Research took too long",
+                "Answering without it",
+            ));
+            Found::default()
+        }
+    };
+    extra.push_str(&found.prompt);
+    (found, extra)
+}
+
+/// The quality check of a finished answer.
+fn check(question: &str, answer: &str, found: &Found) -> Step {
+    let review = evaluate::review(
+        question,
+        answer,
+        found.sources.len(),
+        &found.evidence,
+        &found.disputed,
+    );
+    let cited = format!(
+        "{} of {} sources cited",
+        review.cited.min(found.sources.len()),
+        found.sources.len()
+    );
+    if review.notes.is_empty() {
+        Step::new(
+            "check",
+            StepState::Done,
+            "Checked the answer against the sources",
+            format!("{cited} · no problems found"),
+        )
+    } else {
+        Step::new(
+            "check",
+            StepState::Warning,
+            format!(
+                "Checked the answer: {} things to look at",
+                review.notes.len()
+            ),
+            cited,
+        )
+        .with_items(review.notes)
+    }
 }
 
 async fn produce(

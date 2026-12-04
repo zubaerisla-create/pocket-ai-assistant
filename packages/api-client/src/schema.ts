@@ -228,6 +228,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["documents"];
+        put?: never;
+        post: operations["add_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["remove_document"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/generations/{id}": {
         parameters: {
             query?: never;
@@ -319,6 +351,38 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["memories"];
+        put?: never;
+        post: operations["remember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["forget"];
         options?: never;
         head?: never;
         patch?: never;
@@ -426,6 +490,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Saved with each answer. */
+        Activity: {
+            sources: components["schemas"]["SourceRef"][];
+            steps: components["schemas"]["Step"][];
+        };
         ChangePasswordRequest: {
             current_password: string;
             new_password: string;
@@ -446,6 +515,23 @@ export interface components {
         };
         DeleteMeRequest: {
             password: string;
+        };
+        DocumentInfo: {
+            /** Format: int32 */
+            chars: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            title: string;
+        };
+        DocumentList: {
+            items: components["schemas"]["DocumentInfo"][];
+        };
+        DocumentRequest: {
+            /** @description Plain text. Read files in the browser first. */
+            text: string;
+            title: string;
         };
         EmailRequest: {
             email: string;
@@ -502,10 +588,21 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        Memory: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            text: string;
+        };
+        MemoryList: {
+            items: components["schemas"]["Memory"][];
+        };
         MessageList: {
             items: components["schemas"]["MessageView"][];
         };
         MessageView: {
+            activity?: components["schemas"]["Activity"] | null;
             /** Format: date-time */
             created_at: string;
             /**
@@ -554,6 +651,9 @@ export interface components {
             is_adult: boolean;
             password: string;
         };
+        RememberRequest: {
+            text: string;
+        };
         ResetRequest: {
             password: string;
             token: string;
@@ -579,6 +679,19 @@ export interface components {
         SessionList: {
             items: components["schemas"]["SessionInfo"][];
         };
+        /** @description A numbered source. The answer points to it as [n]. */
+        SourceRef: {
+            /** Format: int32 */
+            n: number;
+            /** @description Such as "2026-12-03". */
+            published?: string | null;
+            /** @description "trusted", "unknown", "weak" or "yours". */
+            quality: string;
+            site: string;
+            title: string;
+            /** @description Empty for the person's own memory and documents. */
+            url?: string | null;
+        };
         Speech: {
             /** @description A WAV file in base64. */
             audio: string;
@@ -586,6 +699,18 @@ export interface components {
         SpeechRequest: {
             text: string;
         };
+        /** @description One thing the assistant did for an answer, shown live. */
+        Step: {
+            detail: string;
+            /** @description Such as "route", "search" or "check". A step with the same id replaces the older one. */
+            id: string;
+            /** @description Details to show when opened, such as each page read. */
+            items?: string[];
+            state: components["schemas"]["StepState"];
+            title: string;
+        };
+        /** @enum {string} */
+        StepState: "running" | "done" | "skipped" | "warning";
         UpdateMeRequest: {
             display_name: string;
         };
@@ -1030,6 +1155,91 @@ export interface operations {
             };
         };
     };
+    documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentList"];
+                };
+            };
+        };
+    };
+    add_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentInfo"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     status: {
         parameters: {
             query?: never;
@@ -1244,6 +1454,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyUsage"];
+                };
+            };
+        };
+    };
+    memories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryList"];
+                };
+            };
+        };
+    };
+    remember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RememberRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

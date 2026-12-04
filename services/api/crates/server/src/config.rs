@@ -98,6 +98,8 @@ pub struct AiConfig {
 pub struct LocalAi {
     /// Ollama's address, and the name of its model.
     pub chat: Option<(String, String)>,
+    /// Ollama's address, and the name of its embedding model.
+    pub embed: Option<(String, String)>,
     /// `SearXNG`.
     pub search_url: Option<String>,
     /// Piper, which speaks.
@@ -166,6 +168,11 @@ impl Config {
                 gemini_paid: parse("GEMINI_PAID", get("GEMINI_PAID"), false)?,
                 local: LocalAi {
                     chat: match (get("LOCAL_AI_MODEL"), address("LOCAL_AI_URL", &get)?) {
+                        (Some(model), Some(url)) => Some((url, model)),
+                        (Some(_), None) => return Err(ConfigError::Missing("LOCAL_AI_URL")),
+                        (None, _) => None,
+                    },
+                    embed: match (get("LOCAL_EMBED_MODEL"), address("LOCAL_AI_URL", &get)?) {
                         (Some(model), Some(url)) => Some((url, model)),
                         (Some(_), None) => return Err(ConfigError::Missing("LOCAL_AI_URL")),
                         (None, _) => None,
@@ -391,6 +398,17 @@ mod tests {
         assert_eq!(
             set.ai.local.chat,
             Some(("http://ollama:11434".into(), "m".into()))
+        );
+        assert!(set.ai.local.embed.is_none());
+        assert!(load(&[db, ("LOCAL_EMBED_MODEL", "e")]).is_err());
+        let both = load(&[
+            db,
+            ("LOCAL_EMBED_MODEL", "e"),
+            ("LOCAL_AI_URL", "http://o:1"),
+        ]);
+        assert_eq!(
+            both.unwrap().ai.local.embed,
+            Some(("http://o:1".into(), "e".into()))
         );
     }
 

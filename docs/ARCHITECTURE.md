@@ -95,8 +95,10 @@ Each module has the same four layers: `handler → service → repository → da
 | `conversations` | Conversations, message tree | none |
 | `catalog` | Providers, models, prices; the model router | none |
 | `usage` | Plans, quotas, usage records | `catalog` |
-| `generation` | One AI answer from start to finish | `conversations`, `catalog`, `usage`, `ai` |
-| `memory`, `devices` | Later | decided when built |
+| `generation` | One AI answer from start to finish | `conversations`, `catalog`, `usage`, `knowledge`, `research`, `ai` |
+| `knowledge` | A person's memory and documents | `research` (text tools only) |
+| `research` | Routing, web search, page reading, ranking, evidence checks | `search`, `ai` |
+| `devices` | Later | decided when built |
 
 - A module never reads another module's tables. It calls that module's service.
 - Dependencies have no loops.
@@ -142,6 +144,20 @@ The answer runs in its own task, not inside the web request. So a lost connectio
 When token counts never arrive, we charge an estimate and flag it as estimated. Providers may bill for text we did not use, so this must not count as free.
 
 **Limit to know:** live events sit in one server's memory. A second API server will need shared messaging (Redis or Postgres `LISTEN/NOTIFY`) before it can resume streams. Saved answers are safe either way.
+
+### How a question is researched
+Runs inside the answer's background task, so each step reaches the browser live as a `step` event. The steps are saved with the answer (`messages.activity`) and replayed on reload.
+
+1. **Route** (`research/router.rs`): no AI call. Finds the language (Bangla, Banglish, English), the intent (conversation, about the person, current events, facts) and whether the question needs fresh facts. Current events always search the internet; facts search when the Internet button is on.
+2. **Local knowledge**: the person's memories and document pieces. "Remember that…" / "… মনে রাখো" saves a memory.
+3. **Web research**: SearXNG, then up to 4 pages read at once. Only public addresses are contacted, checked after DNS and pinned, so a search result cannot reach our own network.
+4. **Processing**: HTML cleaned to article text, dates found, text cut into pieces at sentence ends, copies removed.
+5. **Hybrid retrieval**: BM25 word scores and vector similarity (when `LOCAL_EMBED_MODEL` runs) joined by reciprocal rank fusion, then reordered by question coverage and source trust. At most 2 pieces per source.
+6. **Evidence check**: source quality by domain, numbers that several sites agree on, numbers they disagree on, and age. Disagreements and old evidence are told to the AI.
+7. **Answer**: numbered evidence goes into the instructions; the AI cites `[n]`, which the browser links to the source.
+8. **Quality check**: the finished answer is checked for numbers missing from the evidence, wrong or missing citations, and skipped disagreements. The result is a step; the answer itself is not changed.
+
+Research has 45 seconds. Room for evidence is reserved when the quota is reserved, so the cost estimate stays an upper bound.
 
 ### SSE or WebSocket?
 - **Chat uses SSE.** Text flows one way, and SSE is plain HTTP. The browser uses `fetch`, because `EventSource` cannot send POST.

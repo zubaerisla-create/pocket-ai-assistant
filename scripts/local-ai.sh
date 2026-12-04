@@ -26,7 +26,9 @@ for file in "$@"; do compose+=(-f "$file"); done
 compose+=(-f compose.ai.yaml)
 "${compose[@]}" up -d --wait ollama
 model=$(sed -n 's/^LOCAL_AI_MODEL=//p' .env | tail -1)
-"${compose[@]}" exec -T ollama ollama pull "${model:-gemma4:e2b}"
+"${compose[@]}" exec -T ollama ollama pull "${model:-qwen3:4b}" </dev/null
+embed=$(grep -q '^LOCAL_EMBED_MODEL=' .env && sed -n 's/^LOCAL_EMBED_MODEL=//p' .env | tail -1 || echo qwen3-embedding:0.6b)
+[[ -z "$embed" ]] || "${compose[@]}" exec -T ollama ollama pull "$embed" </dev/null
 # One at a time: together they can use up the memory.
 for service in piper migrate web; do "${compose[@]}" build "$service"; done
 "${compose[@]}" up -d --wait

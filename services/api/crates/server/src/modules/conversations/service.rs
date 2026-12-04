@@ -5,7 +5,7 @@ use sqlx::{PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::{error::ApiError, modules::research::Activity};
 
 const TITLE_CHARS: usize = 60;
 
@@ -27,6 +27,9 @@ pub struct MessageView {
     /// Set while the answer is being written.
     pub generation_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
+    /// What the assistant did for this answer, and its sources.
+    #[schema(value_type = Option<Activity>)]
+    pub activity: Option<sqlx::types::Json<Activity>>,
 }
 
 /// One message on the path from the start of the chat.
@@ -105,7 +108,8 @@ pub async fn messages(
            )
            SELECT path.id AS "id!", role AS "role!", search_text AS "text!",
                   path.status AS "status!", g.id AS "generation_id?",
-                  path.created_at AS "created_at!"
+                  path.created_at AS "created_at!",
+                  path.activity AS "activity: sqlx::types::Json<Activity>"
            FROM path
            LEFT JOIN generations g ON g.assistant_message_id = path.id AND g.status = 'running'
            WHERE path.deleted_at IS NULL
@@ -223,6 +227,21 @@ pub async fn save_answer(
         text,
         status,
         provider_state
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn save_activity(
+    db: &mut PgConnection,
+    id: Uuid,
+    activity: &Activity,
+) -> Result<(), ApiError> {
+    sqlx::query!(
+        "UPDATE messages SET activity = $2 WHERE id = $1",
+        id,
+        sqlx::types::Json(activity) as _
     )
     .execute(db)
     .await?;

@@ -1,12 +1,25 @@
 "use client";
 
-import type { Conversation, MessageView } from "@assistant/api-client";
+import type { Activity, Conversation, MessageView, Step } from "@assistant/api-client";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailure, post } from "@/lib/browser-api";
 import { followAnswer, sendMessage, stopAnswer, type StreamEnd, type StreamHandlers } from "./chat-stream";
 
-export type ChatMessage = Pick<MessageView, "id" | "role" | "text" | "status"> & { note?: string };
+export type ChatMessage = Pick<MessageView, "id" | "role" | "text" | "status"> & {
+  note?: string;
+  activity?: Activity | null;
+};
+
+/** A step with the same id replaces the older one. */
+export function withStep(activity: Activity | null | undefined, step: Step): Activity {
+  const steps = activity?.steps ?? [];
+  const at = steps.findIndex((old) => old.id === step.id);
+  return {
+    sources: activity?.sources ?? [],
+    steps: at === -1 ? [...steps, step] : steps.map((old, index) => (index === at ? step : old)),
+  };
+}
 
 function noteFor(end: StreamEnd): string | undefined {
   if (end.status === "failed") return end.message;
@@ -45,6 +58,9 @@ export function useChat(initialId: string | null, initial: MessageView[]) {
           generationId.current = id;
           if (stopWanted.current) void stopAnswer(id).catch(() => undefined);
         },
+        onStep: (step) => changeLast((last) => ({ ...last, activity: withStep(last.activity, step) })),
+        onSources: (sources) =>
+          changeLast((last) => ({ ...last, activity: { steps: last.activity?.steps ?? [], sources } })),
         onText: (text, replace) => {
           if (replace) {
             waiting.current = "";

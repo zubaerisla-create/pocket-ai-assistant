@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used)] // Test code: a failed unwrap is a failed test.
 
 use ai::{
-    ChatEvent, ChatProvider, ChatRequest, Finish, HearingProvider, Message, ProviderError, Role,
-    SpeechProvider, Usage,
-    local::{Ollama, Piper, Whisper},
+    ChatEvent, ChatProvider, ChatRequest, EmbeddingProvider, Finish, HearingProvider, Message,
+    ProviderError, Role, SpeechProvider, Usage,
+    local::{Ollama, OllamaEmbed, Piper, Whisper},
 };
 use futures_util::StreamExt;
 use serde_json::json;
@@ -105,4 +105,22 @@ async fn hears_text() {
         .await;
     let whisper = Whisper::new(&server.uri()).unwrap();
     assert_eq!(whisper.hear(vec![1], "bn").await.unwrap(), "আমি ভালো");
+}
+
+#[tokio::test]
+async fn embeds_texts_as_unit_vectors() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/embed"))
+        .and(body_partial_json(
+            json!({"model": "e", "input": ["a", "b"]}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "embeddings": [[3.0, 4.0], [0.0, 2.0]]
+        })))
+        .mount(&server)
+        .await;
+    let embed = OllamaEmbed::new(&server.uri(), "e").unwrap();
+    let vectors = embed.embed(&["a".into(), "b".into()]).await.unwrap();
+    assert_eq!(vectors, vec![vec![0.6, 0.8], vec![0.0, 1.0]]);
+    assert!(embed.embed(&["only one".into()]).await.is_err());
 }

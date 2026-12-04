@@ -6,7 +6,8 @@ use crate::{
     modules::{
         auth::handlers as auth, catalog::handlers as catalog,
         conversations::handlers as conversations, generation::handlers as generation,
-        speech::handlers as speech, usage::handlers as usage, users::handlers as users,
+        knowledge::handlers as knowledge, research::Step, speech::handlers as speech,
+        usage::handlers as usage, users::handlers as users,
     },
 };
 
@@ -41,11 +42,17 @@ use crate::{
         generation::status,
         generation::events,
         generation::cancel,
+        knowledge::memories,
+        knowledge::remember,
+        knowledge::forget,
+        knowledge::documents,
+        knowledge::add_document,
+        knowledge::remove_document,
         speech::speak,
         speech::hear,
         speech::voice
     ),
-    components(schemas(ErrorBody))
+    components(schemas(ErrorBody, Step))
 )]
 struct ApiDoc;
 

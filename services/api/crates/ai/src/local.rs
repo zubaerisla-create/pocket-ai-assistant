@@ -10,8 +10,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    ChatEvent, ChatProvider, ChatRequest, ChatStream, Finish, HearingProvider, ProviderError, Role,
-    SpeechProvider, Usage,
+    ChatEvent, ChatProvider, ChatRequest, ChatStream, EmbeddingProvider, Finish, HearingProvider,
+    ProviderError, Role, SpeechProvider, Usage,
 };
 
 const MAX_LINE_BYTES: usize = 1024 * 1024;
@@ -171,6 +171,61 @@ fn read_line(line: &[u8], out: &mut VecDeque<Result<ChatEvent, ProviderError>>) 
         )));
     }
     line.done
+}
+
+/// Turns text into vectors with an Ollama embedding model.
+pub struct OllamaEmbed {
+    client: reqwest::Client,
+    url: String,
+    model: String,
+}
+
+impl OllamaEmbed {
+    pub fn new(base: &str, model: &str) -> Result<Self, ProviderError> {
+        Ok(Self {
+            client: client()?,
+            url: address(base, "/api/embed"),
+            model: model.to_owned(),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct Embedded {
+    embeddings: Vec<Vec<f32>>,
+}
+
+#[async_trait]
+impl EmbeddingProvider for OllamaEmbed {
+    async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ProviderError> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let response = self
+            .client
+            .post(&self.url)
+            .timeout(Duration::from_secs(60))
+            .json(&json!({"model": self.model, "input": texts, "keep_alive": "30m"}))
+            .send()
+            .await
+            .map_err(|_| ProviderError::Unavailable)?;
+        if !response.status().is_success() {
+            return Err(ProviderError::Unavailable);
+        }
+        let reply: Embedded = response.json().await.map_err(|_| ProviderError::Protocol)?;
+        if reply.embeddings.len() != texts.len() {
+            return Err(ProviderError::Protocol);
+        }
+        Ok(reply.embeddings.into_iter().map(unit).collect())
+    }
+}
+
+fn unit(mut vector: Vec<f32>) -> Vec<f32> {
+    let length = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if length > 0.0 {
+        vector.iter_mut().for_each(|x| *x /= length);
+    }
+    vector
 }
 
 const BANGLA_VOICE: &str = "bn_BD-google-medium";

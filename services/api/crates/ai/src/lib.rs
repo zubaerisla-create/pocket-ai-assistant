@@ -86,6 +86,12 @@ pub trait ChatProvider: Send + Sync {
 }
 
 #[async_trait]
+pub trait EmbeddingProvider: Send + Sync {
+    /// One vector per text, in the same order. Vectors are scaled to length 1.
+    async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ProviderError>;
+}
+
+#[async_trait]
 pub trait SpeechProvider: Send + Sync {
     /// Returns a WAV file in base64.
     async fn speak(&self, text: &str) -> Result<String, ProviderError>;

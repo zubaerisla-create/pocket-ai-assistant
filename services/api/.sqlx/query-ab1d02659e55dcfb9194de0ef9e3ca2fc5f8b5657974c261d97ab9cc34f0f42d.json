@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id, g.status, g.error_code, COALESCE(m.search_text, '') AS \"text!\",\n                      g.user_message_id, g.assistant_message_id\n               FROM generations g LEFT JOIN messages m ON m.id = g.assistant_message_id\n               WHERE g.id = $1 AND g.user_id = $2",
+  "query": "SELECT g.id AS \"id!\", g.status AS \"status!\", g.error_code,\n                      COALESCE(m.search_text, '') AS \"text!\",\n                      g.user_message_id, g.assistant_message_id,\n                      m.activity AS \"activity: sqlx::types::Json<Activity>\"\n               FROM generations g LEFT JOIN messages m ON m.id = g.assistant_message_id\n               WHERE g.id = $1 AND g.user_id = $2",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "status",
+        "name": "status!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -63,6 +63,17 @@
             "name": "assistant_message_id"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "activity: sqlx::types::Json<Activity>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "activity"
+          }
+        }
       }
     ],
     "parameters": {
@@ -72,13 +83,14 @@
       ]
     },
     "nullable": [
-      false,
-      false,
+      true,
+      true,
       true,
       null,
+      true,
       true,
       true
     ]
   },
-  "hash": "97c5b38bf20bfcb6a0ee20aa7cae752ccaffe0afc92236df55d28e427e19d65a"
+  "hash": "ab1d02659e55dcfb9194de0ef9e3ca2fc5f8b5657974c261d97ab9cc34f0f42d"
 }
