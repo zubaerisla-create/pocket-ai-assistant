@@ -25,9 +25,11 @@ const PAGE_TIME: Duration = Duration::from_secs(6);
 const CHUNKS_PER_PAGE: usize = 12;
 const PIECES_PER_SOURCE: usize = 2;
 const EMBED_TIME: Duration = Duration::from_secs(12);
-/// Without a graphics card about 2 pieces are embedded a second, so only the
-/// pieces that match the question's words best are compared by meaning.
-const EMBED_MOST: usize = 16;
+/// Without a graphics card embedding reads about 250 tokens a second, so only
+/// the pieces that match the question's words best are compared by meaning,
+/// by their start.
+const EMBED_MOST: usize = 10;
+const EMBED_CHARS: usize = 400;
 const LOCAL_TRUST: f32 = 0.9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -452,7 +454,11 @@ impl Research {
             .filter(|&index| passages[index].embedding.is_none())
             .collect();
         let mut texts = vec![question.to_owned()];
-        texts.extend(missing.iter().map(|&index| passages[index].text.clone()));
+        texts.extend(
+            missing
+                .iter()
+                .map(|&index| text::shorten(&passages[index].text, EMBED_CHARS)),
+        );
         let vectors = match tokio::time::timeout(EMBED_TIME, embedder.embed(&texts)).await {
             Ok(Ok(vectors)) => vectors,
             Ok(Err(error)) => {
