@@ -33,7 +33,7 @@ const RELATED_WORDS: f32 = 0.45;
 /// The same, by meaning, when an embedding model runs.
 const SAME_MEANING: f32 = 0.93;
 const RELATED_MEANING: f32 = 0.8;
-const EMBED_TIME: Duration = Duration::from_secs(8);
+const EMBED_TIME: Duration = Duration::from_secs(4);
 /// Room for a related answer in the evidence.
 const RELATED_CHARS: usize = 1500;
 const MIN_ANSWER_CHARS: usize = 40;

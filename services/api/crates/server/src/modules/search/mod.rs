@@ -1,11 +1,13 @@
 //! Internet search through our own SearXNG server.
 
+pub mod google;
+
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::Deserialize;
 
-const TIMEOUT: Duration = Duration::from_secs(8);
+const TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_REPLY_BYTES: usize = 1024 * 1024;
 const MAX_RESULTS: usize = 8;
@@ -59,7 +61,18 @@ impl Search {
 
     /// The best results. Empty when nothing could be found.
     pub async fn hits(&self, question: &str) -> Vec<Hit> {
-        match self.ask(question).await {
+        self.find(question, &[]).await
+    }
+
+    /// News articles from the last week, which name their story and date,
+    /// instead of the front pages a general search finds.
+    pub async fn news(&self, question: &str) -> Vec<Hit> {
+        self.find(question, &[("categories", "news"), ("time_range", "week")])
+            .await
+    }
+
+    async fn find(&self, question: &str, extra: &[(&str, &str)]) -> Vec<Hit> {
+        match self.ask(question, extra).await {
             Ok(reply) => usable(&reply),
             Err(reason) => {
                 // Never log the question: it is private.
@@ -69,13 +82,14 @@ impl Search {
         }
     }
 
-    async fn ask(&self, question: &str) -> Result<Reply, &'static str> {
+    async fn ask(&self, question: &str, extra: &[(&str, &str)]) -> Result<Reply, &'static str> {
         let words: Vec<&str> = question.split_whitespace().collect();
         let query: String = words.join(" ").chars().take(MAX_QUERY_CHARS).collect();
         let response = self
             .client
             .get(&self.url)
             .query(&[("q", query.as_str()), ("format", "json")])
+            .query(extra)
             .send()
             .await
             .map_err(|_| "no reply")?;

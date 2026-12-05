@@ -119,7 +119,7 @@ pub struct Check {
     /// The differing numbers of each conflict, such as ["122", "125"].
     pub disputed: Vec<Vec<String>>,
     pub newest: Option<NaiveDate>,
-    /// True when the question is about now but no source is from this week.
+    /// True when the question is about now and every dated source is older than a week.
     pub stale: bool,
 }
 
@@ -172,10 +172,11 @@ pub fn check(evidence: &[Evidence<'_>], needs_fresh: bool, today: NaiveDate) -> 
     }
     out.agreed.truncate(5);
     out.newest = evidence.iter().filter_map(|piece| piece.published).max();
+    // Undated sources are not called old: many news pages show no date.
     out.stale = needs_fresh
         && out
             .newest
-            .is_none_or(|newest| (today - newest).num_days() > FRESH_DAYS);
+            .is_some_and(|newest| (today - newest).num_days() > FRESH_DAYS);
     out
 }
 

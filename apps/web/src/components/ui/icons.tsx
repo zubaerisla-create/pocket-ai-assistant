@@ -104,3 +104,9 @@ export const CloseIcon = (p: Props) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </Icon>
 );
+
+export const BackIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M15 18l-6-6 6-6" />
+  </Icon>
+);

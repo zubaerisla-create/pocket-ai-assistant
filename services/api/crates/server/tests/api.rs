@@ -22,7 +22,7 @@ fn app(pool: PgPool) -> Router {
     let settings = WebSettings {
         public_origin: "http://localhost:8080".into(),
         allowed_countries: ["BD".to_owned()].into(),
-        invited_emails: [].into(),
+        admin_email: "admin@x.com".into(),
     };
     let mailer = Mailer::memory("Test", "http://localhost:8080");
     let state = AppState::new(pool, settings, mailer, &AiConfig::default(), "Test").unwrap();

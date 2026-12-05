@@ -32,5 +32,6 @@ export type Overview = Schemas["Overview"];
 export type AdminUser = Schemas["AdminUser"];
 export type AdminUserList = Schemas["AdminUserList"];
 export type PlanLimits = Schemas["PlanLimits"];
+export type SiteSettings = Schemas["SiteSettings"];
 export type LearnedAnswer = Schemas["LearnedAnswer"];
 export type LearnedList = Schemas["LearnedList"];

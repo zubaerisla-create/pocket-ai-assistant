@@ -20,7 +20,6 @@ export default async function AppLayout({
         <Sidebar
           brand={brandName()}
           name={me.display_name}
-          isAdmin={me.is_admin}
           conversations={await getConversations()}
         />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">

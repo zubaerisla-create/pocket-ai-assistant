@@ -23,6 +23,7 @@ import type {
   ModelList,
   SessionInfo,
   SessionList,
+  SiteSettings,
 } from "@assistant/api-client";
 import { cookies } from "next/headers";
 import { cache } from "react";
@@ -93,6 +94,10 @@ export async function getAdminUsers(): Promise<AdminUser[]> {
 
 export function getPlan(): Promise<PlanLimits | null> {
   return read<PlanLimits>("/admin/plan");
+}
+
+export function getSite(): Promise<SiteSettings | null> {
+  return read<SiteSettings>("/admin/site");
 }
 
 export async function getLearned(): Promise<LearnedAnswer[]> {

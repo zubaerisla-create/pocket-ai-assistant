@@ -41,4 +41,3 @@ Every phase ends with passing tests, updated docs and your approval. Times are r
 - Passwords are not yet checked against a leaked-password list.
 - Deleted accounts lose their personal details at once, but the empty row stays. The 30-day cleanup job is not built.
 - Mobile tokens are designed, not built. They come with the mobile app.
-- There is no admin tool yet.

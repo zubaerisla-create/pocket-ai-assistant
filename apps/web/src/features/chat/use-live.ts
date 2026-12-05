@@ -13,7 +13,7 @@ export function useLive(
 ) {
   const [phase, setPhase] = useState<Phase>("off");
   const [problem, setProblem] = useState("");
-  const [language, setLanguage] = useState("bn-BD");
+  const [language, setLanguage] = useState("en-US");
   const [serverHears, setServerHears] = useState(false);
   const talk = useRef<LiveTalk | null>(null);
   const newest = useRef({ onHeard, onStopAnswer });

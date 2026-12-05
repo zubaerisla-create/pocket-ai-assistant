@@ -1,11 +1,13 @@
-//! For admins: see how the site is used, change each person's limits, and
-//! look after what the assistant has learned.
+//! For the admin: see how the site is used, run each person's account, open or
+//! close sign-ups, and look after what the assistant has learned.
+//!
+//! Only the person with `ADMIN_EMAIL`, once confirmed, is the admin.
 
 use axum::{
     Json, Router,
     extract::{FromRequestParts, Path, State},
     http::{StatusCode, request::Parts},
-    routing::{delete, get, patch},
+    routing::{delete, get, patch, post},
 };
 use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
@@ -15,7 +17,7 @@ use uuid::Uuid;
 use crate::{
     error::{ApiError, ErrorBody},
     http::body::JsonBody,
-    modules::{auth::extract::CurrentUser, learning::LearnedAnswer},
+    modules::{auth::extract::CurrentUser, learning::LearnedAnswer, users},
     state::AppState,
     validate::Validator,
 };
@@ -27,13 +29,17 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/overview", get(overview))
         .route("/admin/users", get(users))
-        .route("/admin/users/{id}", patch(update_user))
+        .route("/admin/users/{id}", patch(update_user).delete(delete_user))
+        .route("/admin/users/{id}/logout", post(log_out_user))
+        .route("/admin/users/{id}/verify", post(verify_user))
+        .route("/admin/users/{id}/reset-usage", post(reset_usage))
+        .route("/admin/site", get(site).put(update_site))
         .route("/admin/plan", get(plan).put(update_plan))
         .route("/admin/learned", get(learned))
         .route("/admin/learned/{id}", delete(forget_learned))
 }
 
-/// A logged-in admin. Others get "not found", so the pages stay hidden.
+/// The logged-in admin. Others get "not found", so the pages stay hidden.
 pub struct Admin {
     pub id: Uuid,
 }
@@ -43,17 +49,22 @@ impl FromRequestParts<AppState> for Admin {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let user = CurrentUser::from_request_parts(parts, state).await?;
-        let is_admin = sqlx::query_scalar!(
-            r#"SELECT role = 'admin' AS "admin!" FROM users WHERE id = $1"#,
-            user.id
-        )
-        .fetch_one(&state.pool)
-        .await?;
-        if !is_admin {
+        let me = users::repo::find(&state.pool, user.id, &state.settings.admin_email).await?;
+        if !me.is_some_and(|me| me.is_admin) {
             return Err(ApiError::NotFound);
         }
         Ok(Self { id: user.id })
     }
+}
+
+/// Whether new people may create accounts. Open unless the admin closed it.
+pub async fn signups_open(pool: &sqlx::PgPool) -> sqlx::Result<bool> {
+    Ok(
+        sqlx::query_scalar!("SELECT signups_open FROM site_settings")
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(true),
+    )
 }
 
 #[derive(Serialize, ToSchema)]
@@ -107,8 +118,8 @@ pub struct AdminUser {
     pub id: Uuid,
     pub email: String,
     pub display_name: String,
-    /// "user" or "admin".
-    pub role: String,
+    pub is_admin: bool,
+    pub email_verified: bool,
     pub disabled: bool,
     pub created_at: DateTime<Utc>,
     pub last_active_at: Option<DateTime<Utc>>,
@@ -138,7 +149,9 @@ pub async fn users(
     let month = today.with_day0(0).unwrap_or(today);
     let items = sqlx::query_as!(
         AdminUser,
-        r#"SELECT u.id, u.email::text AS "email!", u.display_name, u.role,
+        r#"SELECT u.id, u.email::text AS "email!", u.display_name,
+                  (u.email = $3::text::citext AND u.email_verified_at IS NOT NULL) AS "is_admin!",
+                  u.email_verified_at IS NOT NULL AS "email_verified!",
                   u.disabled_at IS NOT NULL AS "disabled!", u.created_at,
                   (SELECT max(c.last_message_at) FROM conversations c WHERE c.user_id = u.id)
                       AS last_active_at,
@@ -157,7 +170,8 @@ pub async fn users(
            WHERE u.deleted_at IS NULL
            ORDER BY u.created_at"#,
         today,
-        month
+        month,
+        state.settings.admin_email
     )
     .fetch_all(&state.pool)
     .await?;
@@ -166,8 +180,6 @@ pub async fn users(
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateUserRequest {
-    /// "user" or "admin".
-    role: String,
     disabled: bool,
     /// Empty: the plan's limit.
     custom_request_limit: Option<i32>,
@@ -185,14 +197,9 @@ pub async fn update_user(
 ) -> Result<StatusCode, ApiError> {
     let mut check = Validator::default();
     check.require(
-        "role",
-        body.role == "user" || body.role == "admin",
-        "Choose user or admin.",
-    );
-    check.require(
-        "role",
-        id != admin.id || (body.role == "admin" && !body.disabled),
-        "You cannot remove your own admin role or turn off your own account.",
+        "disabled",
+        id != admin.id || !body.disabled,
+        "You cannot turn off your own account.",
     );
     check.require(
         "custom_request_limit",
@@ -209,12 +216,11 @@ pub async fn update_user(
     check.finish()?;
     let mut tx = state.pool.begin().await?;
     let done = sqlx::query!(
-        "UPDATE users SET role = $2, daily_request_limit = $3, daily_token_limit = $4,
-                disabled_at = CASE WHEN $5 THEN COALESCE(disabled_at, now()) END,
+        "UPDATE users SET daily_request_limit = $2, daily_token_limit = $3,
+                disabled_at = CASE WHEN $4 THEN COALESCE(disabled_at, now()) END,
                 updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
         id,
-        body.role,
         body.custom_request_limit,
         body.custom_token_limit,
         body.disabled
@@ -230,6 +236,123 @@ pub async fn update_user(
             .await?;
     }
     tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ends every login of one person.
+#[utoipa::path(post, path = "/api/v1/admin/users/{id}/logout", params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn log_out_user(
+    State(state): State<AppState>,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut check = Validator::default();
+    check.require("id", id != admin.id, "Use Settings to log yourself out.");
+    check.finish()?;
+    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", id)
+        .execute(&state.pool)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Confirms an email for someone whose link did not arrive.
+#[utoipa::path(post, path = "/api/v1/admin/users/{id}/verify", params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn verify_user(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let done = sqlx::query!(
+        "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL",
+        id
+    )
+    .execute(&state.pool)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Gives back today's questions and tokens. Answers still running keep theirs.
+#[utoipa::path(post, path = "/api/v1/admin/users/{id}/reset-usage", params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn reset_usage(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query!(
+        "UPDATE spend_periods SET request_count = 0, used_tokens = 0
+         WHERE scope = 'user:' || $1::uuid AND period_kind = 'day' AND period_start = $2",
+        id,
+        Utc::now().date_naive()
+    )
+    .execute(&state.pool)
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes an account and everything in it. Cannot be undone.
+#[utoipa::path(delete, path = "/api/v1/admin/users/{id}", params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn delete_user(
+    State(state): State<AppState>,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut check = Validator::default();
+    check.require(
+        "id",
+        id != admin.id,
+        "You cannot delete your own account here.",
+    );
+    check.finish()?;
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL) AS "exists!""#,
+        id
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    if !exists {
+        return Err(ApiError::NotFound);
+    }
+    users::repo::delete(&state.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Choices for the whole site.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct SiteSettings {
+    /// Whether new people may create accounts.
+    pub signups_open: bool,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/site",
+    responses((status = 200, body = SiteSettings), (status = 404, body = ErrorBody)))]
+pub async fn site(State(state): State<AppState>, _: Admin) -> Result<Json<SiteSettings>, ApiError> {
+    Ok(Json(SiteSettings {
+        signups_open: signups_open(&state.pool).await?,
+    }))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/site", request_body = SiteSettings,
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn update_site(
+    State(state): State<AppState>,
+    _: Admin,
+    JsonBody(body): JsonBody<SiteSettings>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query!(
+        "INSERT INTO site_settings (id, signups_open) VALUES (true, $1)
+         ON CONFLICT (id) DO UPDATE SET signups_open = $1, updated_at = now()",
+        body.signups_open
+    )
+    .execute(&state.pool)
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

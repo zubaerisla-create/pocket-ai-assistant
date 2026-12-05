@@ -46,7 +46,7 @@ impl Site {
         let settings = WebSettings {
             public_origin: ORIGIN.into(),
             allowed_countries: ["BD".to_owned()].into(),
-            invited_emails: [].into(),
+            admin_email: "admin@x.com".into(),
         };
         let mailer = Mailer::memory("Test", ORIGIN);
         let state =
@@ -214,6 +214,22 @@ async fn bad_sign_ups_list_every_problem(pool: PgPool) {
         .call("POST", "/auth/register", &Login::default(), json!([1]))
         .await;
     assert_eq!(broken.body["error"]["code"], "bad_request");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn anyone_signs_up_until_the_admin_closes_it(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    assert_eq!(
+        site.register("first@example.com").await.status,
+        StatusCode::ACCEPTED
+    );
+    sqlx::query("UPDATE site_settings SET signups_open = false")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reply = site.register("second@example.com").await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body["error"]["fields"]["email"].is_string());
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]

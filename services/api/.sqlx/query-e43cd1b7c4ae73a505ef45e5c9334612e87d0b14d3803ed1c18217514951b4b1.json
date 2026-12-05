@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT signups_open FROM site_settings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "signups_open",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "site_settings",
+            "name": "signups_open"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e43cd1b7c4ae73a505ef45e5c9334612e87d0b14d3803ed1c18217514951b4b1"
+}

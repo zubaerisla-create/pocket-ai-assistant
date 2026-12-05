@@ -17,14 +17,17 @@ pub struct Me {
     pub created_at: DateTime<Utc>,
 }
 
-pub async fn find(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Me>> {
+/// `admin_email` decides who is the admin: see `WebSettings::is_admin`.
+pub async fn find(pool: &PgPool, id: Uuid, admin_email: &str) -> sqlx::Result<Option<Me>> {
     sqlx::query_as!(
         Me,
         r#"SELECT id, email::text AS "email!", display_name, country::text AS "country!",
                   email_verified_at IS NOT NULL AS "email_verified!",
-                  role = 'admin' AS "is_admin!", created_at
+                  (email = $2::text::citext AND email_verified_at IS NOT NULL) AS "is_admin!",
+                  created_at
            FROM users WHERE id = $1 AND deleted_at IS NULL"#,
-        id
+        id,
+        admin_email
     )
     .fetch_optional(pool)
     .await

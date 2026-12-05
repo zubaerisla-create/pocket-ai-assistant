@@ -40,7 +40,7 @@ impl Site {
         let settings = WebSettings {
             public_origin: ORIGIN.into(),
             allowed_countries: ["BD".to_owned()].into(),
-            invited_emails: [].into(),
+            admin_email: "admin@x.com".into(),
         };
         let ai = AiConfig {
             fake: true,
@@ -764,14 +764,6 @@ async fn memory_and_documents_belong_to_their_owner(pool: PgPool) {
     assert_eq!(list["items"], json!([]));
 }
 
-async fn make_admin(site: &Site, user: &User) {
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = $1")
-        .bind(user.id)
-        .execute(&site.pool)
-        .await
-        .unwrap();
-}
-
 /// A request from another app: a key and no cookies.
 async fn with_key(
     site: &Site,
@@ -839,24 +831,32 @@ async fn failed_answers_do_not_count_and_tokens_have_a_limit(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn admins_see_everyone_and_change_limits(pool: PgPool) {
+async fn only_the_admin_email_runs_the_site(pool: PgPool) {
     let site = Site::new(pool);
     let admin = site.user("admin@x.com").await;
     let other = site.user("b@x.com").await;
+    // An old role gives nothing: only ADMIN_EMAIL counts.
+    sqlx::query("UPDATE users SET role = 'admin' WHERE id = $1")
+        .bind(other.id)
+        .execute(&site.pool)
+        .await
+        .unwrap();
     let (status, _) = site.json(&other, "GET", "/admin/users", Value::Null).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    make_admin(&site, &admin).await;
+    let (_, me) = site.json(&other, "GET", "/me", Value::Null).await;
+    assert_eq!(me["is_admin"], false);
     let (_, me) = site.json(&admin, "GET", "/me", Value::Null).await;
     assert_eq!(me["is_admin"], true);
 
     let (status, list) = site.json(&admin, "GET", "/admin/users", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(list["items"].as_array().unwrap().len(), 2);
+    assert_eq!(list["items"][0]["is_admin"], true);
+    assert_eq!(list["items"][1]["is_admin"], false);
     assert_eq!(list["items"][1]["request_limit"], 100);
 
     let path = format!("/admin/users/{}", other.id);
-    let change = json!({"role": "user", "disabled": false,
-                        "custom_request_limit": 1, "custom_token_limit": null});
+    let change = json!({"disabled": false, "custom_request_limit": 1, "custom_token_limit": null});
     let (status, _) = site.json(&admin, "PATCH", &path, change).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let chat = site.chat(&other).await;
@@ -873,10 +873,18 @@ async fn admins_see_everyone_and_change_limits(pool: PgPool) {
     assert_eq!(overview["users"], 2);
     assert_eq!(overview["requests_today"], 1);
 
+    let (status, _) = site
+        .json(&admin, "POST", &format!("{path}/reset-usage"), Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = site.json(&admin, "GET", "/admin/users", Value::Null).await;
+    assert_eq!(list["items"][1]["requests_today"], 0);
+
     let myself = format!("/admin/users/{}", admin.id);
-    let demote = json!({"role": "user", "disabled": false,
-                        "custom_request_limit": null, "custom_token_limit": null});
-    let (status, _) = site.json(&admin, "PATCH", &myself, demote).await;
+    let off = json!({"disabled": true, "custom_request_limit": null, "custom_token_limit": null});
+    let (status, _) = site.json(&admin, "PATCH", &myself, off.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = site.json(&admin, "DELETE", &myself, Value::Null).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let plan = json!({"daily_request_limit": 7, "daily_token_limit": 5000});
@@ -885,11 +893,38 @@ async fn admins_see_everyone_and_change_limits(pool: PgPool) {
     let (_, plan) = site.json(&admin, "GET", "/admin/plan", Value::Null).await;
     assert_eq!(plan["daily_request_limit"], 7);
 
-    let off = json!({"role": "user", "disabled": true,
-                     "custom_request_limit": null, "custom_token_limit": null});
-    site.json(&admin, "PATCH", &path, off).await;
+    let (_, open) = site.json(&admin, "GET", "/admin/site", Value::Null).await;
+    assert_eq!(open["signups_open"], true);
+    let closed = json!({"signups_open": false});
+    let (status, _) = site.json(&admin, "PUT", "/admin/site", closed).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, open) = site.json(&admin, "GET", "/admin/site", Value::Null).await;
+    assert_eq!(open["signups_open"], false);
+
+    let (status, _) = site
+        .json(&admin, "POST", &format!("{path}/logout"), Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = site.json(&other, "GET", "/me", Value::Null).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _) = site.json(&admin, "DELETE", &path, Value::Null).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = site.json(&admin, "DELETE", &path, Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, overview) = site
+        .json(&admin, "GET", "/admin/overview", Value::Null)
+        .await;
+    assert_eq!(overview["users"], 1);
+
+    // The admin email gives nothing until it is confirmed.
+    sqlx::query("UPDATE users SET email_verified_at = NULL WHERE id = $1")
+        .bind(admin.id)
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    let (status, _) = site.json(&admin, "GET", "/admin/users", Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
@@ -1030,7 +1065,6 @@ async fn the_assistant_learns_and_forgets_bad_answers(pool: PgPool) {
     );
 
     let admin = site.user("admin@x.com").await;
-    make_admin(&site, &admin).await;
     let (_, learned) = site
         .json(&admin, "GET", "/admin/learned", Value::Null)
         .await;

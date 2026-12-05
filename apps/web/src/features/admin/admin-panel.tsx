@@ -1,6 +1,6 @@
 "use client";
 
-import type { AdminUser, LearnedAnswer, PlanLimits } from "@assistant/api-client";
+import type { AdminUser, LearnedAnswer, PlanLimits, SiteSettings } from "@assistant/api-client";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,55 @@ function useSave() {
   }
 
   return { busy, message, save };
+}
+
+export function SiteForm({ site }: { site: SiteSettings }) {
+  const [open, setOpen] = useState(site.signups_open);
+  const { busy, message, save } = useSave();
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void save("PUT", "/admin/site", { signups_open: open });
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />
+        Anyone can create an account
+      </label>
+      <p className="text-sm text-muted">When off, nobody new can sign up. People with accounts can still log in.</p>
+      <div className="flex items-center gap-3">
+        <Button type="submit" disabled={busy}>
+          Save
+        </Button>
+        <span role="status" className="text-sm text-muted">
+          {message}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+/** Asks once more before deleting, without a browser dialog. */
+function DeleteUser({ id }: { id: string }) {
+  const [sure, setSure] = useState(false);
+  if (!sure) {
+    return (
+      <Button look="danger" onClick={() => setSure(true)}>
+        Delete account
+      </Button>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-danger">Delete everything of this person?</span>
+      <ActionButton label="Yes, delete" method="DELETE" path={`/admin/users/${id}`} />
+      <Button look="quiet" onClick={() => setSure(false)}>
+        Cancel
+      </Button>
+    </span>
+  );
 }
 
 export function PlanForm({ plan }: { plan: PlanLimits }) {
@@ -80,14 +129,12 @@ export function PlanForm({ plan }: { plan: PlanLimits }) {
 function UserCard({ user, isMe }: { user: AdminUser; isMe: boolean }) {
   const [requests, setRequests] = useState(user.custom_request_limit?.toString() ?? "");
   const [tokens, setTokens] = useState(user.custom_token_limit?.toString() ?? "");
-  const [role, setRole] = useState(user.role);
   const [disabled, setDisabled] = useState(user.disabled);
   const { busy, message, save } = useSave();
 
   function submit(event: FormEvent) {
     event.preventDefault();
     void save("PATCH", `/admin/users/${user.id}`, {
-      role,
       disabled,
       custom_request_limit: toNumber(requests),
       custom_token_limit: toNumber(tokens),
@@ -111,7 +158,8 @@ function UserCard({ user, isMe }: { user: AdminUser; isMe: boolean }) {
           <p className="text-sm break-all text-muted">{user.email}</p>
         </div>
         <p className="text-sm text-muted">
-          {user.role === "admin" ? "Admin · " : ""}
+          {user.is_admin ? "Admin · " : ""}
+          {user.email_verified ? "" : "Email not confirmed · "}
           {user.disabled ? "Turned off · " : ""}
           {user.last_active_at ? `last chat ${new Date(user.last_active_at).toLocaleDateString()}` : "no chats yet"}
         </p>
@@ -152,24 +200,12 @@ function UserCard({ user, isMe }: { user: AdminUser; isMe: boolean }) {
             +100,000 tokens
           </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            Role
-            <select
-              value={role}
-              disabled={isMe}
-              onChange={(e) => setRole(e.target.value)}
-              className="rounded-control border border-border bg-surface px-2 py-1.5"
-            >
-              <option value="user">User</option>
-              <option value="admin">Admin</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={disabled} disabled={isMe} onChange={(e) => setDisabled(e.target.checked)} />
+        {!isMe && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={disabled} onChange={(e) => setDisabled(e.target.checked)} />
             Turned off (cannot log in)
           </label>
-        </div>
+        )}
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={busy}>
             Save
@@ -179,6 +215,18 @@ function UserCard({ user, isMe }: { user: AdminUser; isMe: boolean }) {
           </span>
         </div>
       </form>
+      <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+        <ActionButton label="Reset today's usage" method="POST" path={`/admin/users/${user.id}/reset-usage`} />
+        {!user.email_verified && (
+          <ActionButton label="Confirm email" method="POST" path={`/admin/users/${user.id}/verify`} />
+        )}
+        {!isMe && (
+          <>
+            <ActionButton label="Log out everywhere" method="POST" path={`/admin/users/${user.id}/logout`} />
+            <DeleteUser id={user.id} />
+          </>
+        )}
+      </div>
     </li>
   );
 }

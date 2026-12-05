@@ -8,13 +8,14 @@ import { Form } from "@/components/ui/form";
 import { send } from "@/lib/browser-api";
 import { text, useSubmit } from "@/lib/use-submit";
 
-export function LoginForm() {
+/** `next` is where to go after logging in. The admin page hides the other links. */
+export function LoginForm({ next = "/", links = true }: { next?: string; links?: boolean }) {
   const router = useRouter();
   const form = useSubmit(async (data) => {
     await send("POST", "/auth/login", {
       body: { email: text(data, "email"), password: text(data, "password") },
     });
-    router.replace("/");
+    router.replace(next);
     router.refresh();
   });
 
@@ -25,14 +26,16 @@ export function LoginForm() {
       <Button type="submit" disabled={form.busy}>
         Log in
       </Button>
-      <p className="flex justify-between text-sm">
-        <Link className="text-accent underline" href="/register">
-          Create account
-        </Link>
-        <Link className="text-accent underline" href="/forgot-password">
-          Forgot password?
-        </Link>
-      </p>
+      {links && (
+        <p className="flex justify-between text-sm">
+          <Link className="text-accent underline" href="/register">
+            Create account
+          </Link>
+          <Link className="text-accent underline" href="/forgot-password">
+            Forgot password?
+          </Link>
+        </p>
+      )}
     </Form>
   );
 }

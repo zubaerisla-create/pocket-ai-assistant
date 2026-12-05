@@ -52,7 +52,7 @@ export function ApiKeySection({ keys }: { keys: ApiKeyInfo[] }) {
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">
         Use the assistant from your own apps, bots or scripts. It works with any tool made for OpenAI: set the base
-        address to <code className="rounded bg-hover px-1">{origin}/api/v1/openai</code>, the model to{" "}
+        address to <code className="rounded bg-hover px-1 break-all">{origin}/api/v1/openai</code>, the model to{" "}
         <code className="rounded bg-hover px-1">pocket</code> and the API key to a key from here. Answers count toward
         your daily limits. Anyone with a key can use your account, so keep keys secret.
       </p>
@@ -77,7 +77,7 @@ export function ApiKeySection({ keys }: { keys: ApiKeyInfo[] }) {
       {made && (
         <div role="status" className="flex flex-col gap-2 rounded-control border border-border p-3">
           <p className="text-sm font-medium">Copy your key now. It will not be shown again.</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <code className="min-w-0 flex-1 overflow-x-auto rounded bg-hover px-2 py-1.5 text-sm whitespace-nowrap">
               {made.key}
             </code>
@@ -107,7 +107,7 @@ export function ApiKeySection({ keys }: { keys: ApiKeyInfo[] }) {
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {keys.map((key) => (
-            <li key={key.id} className="flex items-center justify-between gap-3 py-2">
+            <li key={key.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
               <span className="min-w-0 break-words">
                 {key.name}
                 <span className="text-sm text-muted">

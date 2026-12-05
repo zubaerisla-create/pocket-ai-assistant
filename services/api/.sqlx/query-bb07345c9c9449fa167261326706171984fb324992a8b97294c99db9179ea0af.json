@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE spend_periods SET request_count = 0, used_tokens = 0\n         WHERE scope = 'user:' || $1::uuid AND period_kind = 'day' AND period_start = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bb07345c9c9449fa167261326706171984fb324992a8b97294c99db9179ea0af"
+}

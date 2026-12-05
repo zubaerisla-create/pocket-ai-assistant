@@ -27,7 +27,7 @@ export function ForgotPasswordForm() {
   const form = useSubmit((data) =>
     send("POST", "/auth/forgot-password", { body: { email: text(data, "email") } }),
   );
-  if (form.done) return <p role="status">If that account exists, we sent a link.</p>;
+  if (form.done) return <LoginLink>If that account exists, we sent a link.</LoginLink>;
   return (
     <Form onSubmit={form.onSubmit} message={form.message}>
       <Field label="Email" name="email" type="email" autoComplete="username" error={form.fields.email} />

@@ -32,7 +32,7 @@ export function canRecord(): boolean {
 
 /** Records one sentence, and lets our own server turn it into text. */
 export class ServerRecognition implements Recognition {
-  lang = "bn-BD";
+  lang = "en-US";
   interimResults = false;
   onresult: Recognition["onresult"] = null;
   onerror: Recognition["onerror"] = null;

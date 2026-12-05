@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, email::text AS \"email!\", display_name, country::text AS \"country!\",\n                  email_verified_at IS NOT NULL AS \"email_verified!\",\n                  role = 'admin' AS \"is_admin!\", created_at\n           FROM users WHERE id = $1 AND deleted_at IS NULL",
+  "query": "SELECT id, email::text AS \"email!\", display_name, country::text AS \"country!\",\n                  email_verified_at IS NOT NULL AS \"email_verified!\",\n                  (email = $2::text::citext AND email_verified_at IS NOT NULL) AS \"is_admin!\",\n                  created_at\n           FROM users WHERE id = $1 AND deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -63,7 +63,8 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
@@ -76,5 +77,5 @@
       false
     ]
   },
-  "hash": "192a519a6f9152cddcca8e238363bd0178c60a2bd91a6451eda9db6d62462193"
+  "hash": "4056cd5e46ca098b2bd92d2ec598d0b270e6f45f1a9ce634c544011eb5cd6c5d"
 }
