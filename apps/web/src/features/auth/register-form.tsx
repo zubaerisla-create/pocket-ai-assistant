@@ -19,7 +19,16 @@ export function RegisterForm() {
       },
     }),
   );
-  if (form.done) return <p role="status">Check your email for a link, then log in.</p>;
+  if (form.done)
+    return (
+      <p role="status">
+        Check your email for a link, then{" "}
+        <Link className="text-accent underline" href="/login">
+          log in
+        </Link>
+        .
+      </p>
+    );
 
   return (
     <Form onSubmit={form.onSubmit} message={form.message}>

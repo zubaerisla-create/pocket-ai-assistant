@@ -26,7 +26,7 @@ const chip =
 export function Composer(props: Props) {
   const { ready, notice, busy, useInternet, onInternet, onSend, onStop, onLive } = props;
   const [text, setText] = useState("");
-  const [language, setLanguage] = useState("bn-BD");
+  const [language, setLanguage] = useState("en-US");
   const dictation = useDictation(language, (heard) => setText((old) => (old ? `${old} ${heard}` : heard)));
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -90,8 +90,8 @@ export function Composer(props: Props) {
             onChange={(event) => setLanguage(event.target.value)}
             className="h-9 rounded-full bg-transparent px-1 text-sm text-muted outline-none"
           >
-            <option value="bn-BD">বাংলা</option>
             <option value="en-US">English</option>
+            <option value="bn-BD">বাংলা</option>
           </select>
           <button
             type="button"

@@ -161,6 +161,62 @@
         }
       }
     },
+    "/api/v1/admin/site": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "site",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteSettings"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_site",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -190,6 +246,45 @@
       }
     },
     "/api/v1/admin/users/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes an account and everything in it. Cannot be undone.",
+        "operationId": "delete_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "admin"
@@ -228,6 +323,111 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/logout": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ends every login of one person.",
+        "operationId": "log_out_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/reset-usage": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Gives back today's questions and tokens. Answers still running keep theirs.",
+        "operationId": "reset_usage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/verify": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Confirms an email for someone whose link did not arrive.",
+        "operationId": "verify_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1579,7 +1779,8 @@
           "id",
           "email",
           "display_name",
-          "role",
+          "is_admin",
+          "email_verified",
           "disabled",
           "created_at",
           "requests_today",
@@ -1617,9 +1818,15 @@
           "email": {
             "type": "string"
           },
+          "email_verified": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_admin": {
+            "type": "boolean"
           },
           "last_active_at": {
             "type": [
@@ -1636,10 +1843,6 @@
           "requests_today": {
             "type": "integer",
             "format": "int32"
-          },
-          "role": {
-            "type": "string",
-            "description": "\"user\" or \"admin\"."
           },
           "token_limit": {
             "type": "integer",
@@ -2580,6 +2783,19 @@
           }
         }
       },
+      "SiteSettings": {
+        "type": "object",
+        "description": "Choices for the whole site.",
+        "required": [
+          "signups_open"
+        ],
+        "properties": {
+          "signups_open": {
+            "type": "boolean",
+            "description": "Whether new people may create accounts."
+          }
+        }
+      },
       "SourceRef": {
         "type": "object",
         "description": "A numbered source. The answer points to it as [n].",
@@ -2699,7 +2915,6 @@
       "UpdateUserRequest": {
         "type": "object",
         "required": [
-          "role",
           "disabled"
         ],
         "properties": {
@@ -2720,10 +2935,6 @@
           },
           "disabled": {
             "type": "boolean"
-          },
-          "role": {
-            "type": "string",
-            "description": "\"user\" or \"admin\"."
           }
         }
       },

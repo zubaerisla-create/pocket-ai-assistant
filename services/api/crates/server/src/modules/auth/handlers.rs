@@ -108,8 +108,8 @@ pub async fn register(
     );
     check.require(
         "email",
-        state.settings.may_sign_up(&email),
-        "Sign-up is by invitation only right now.",
+        crate::modules::admin::signups_open(&state.pool).await?,
+        "Sign-up is closed right now. Please try again later.",
     );
     check.require("is_adult", body.is_adult, "You must be 18 or older.");
     check.finish()?;

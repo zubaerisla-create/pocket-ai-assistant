@@ -26,7 +26,7 @@ export function speakableEnd(text: string, from: number, done: boolean): number 
 /** A spoken conversation: listen, send, speak the answer, listen again. */
 export class LiveTalk {
   private phase: Phase = "off";
-  private language = "bn-BD";
+  private language = "en-US";
   private serverHears = false;
   private recognition: Recognition | null = null;
   private quietRounds = 0;

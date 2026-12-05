@@ -52,7 +52,9 @@ Each row says which phase builds it.
 | `POST /messages/{id}/rating` | 1 good, -1 bad, 0 none. Bad learned answers are not reused | 7 |
 | `GET`, `POST /keys`, `DELETE /keys/{id}` | Keys for other apps; the key is shown once | 7 |
 | `GET /openai/models`, `POST /openai/chat/completions` | OpenAI's format, with `Authorization: Bearer pk_…`; no cookies | 7 |
-| `GET /admin/overview`, `GET /admin/users`, `PATCH /admin/users/{id}` | Admins only; others get 404 | 7 |
+| `GET /admin/overview`, `GET /admin/users`, `PATCH`, `DELETE /admin/users/{id}` | Only `ADMIN_EMAIL`, once confirmed; others get 404 | 7 |
+| `POST /admin/users/{id}/logout`, `/verify`, `/reset-usage` | End someone's logins, confirm their email, give back today's usage | 7 |
+| `GET`, `PUT /admin/site` | Open or close sign-ups | 7 |
 | `GET`, `PUT /admin/plan` | Default daily question and token limits | 7 |
 | `GET /admin/learned`, `DELETE /admin/learned/{id}` | Answers the assistant learned | 7 |
 | `/devices`, `WS /realtime` | Designed in their phase | 8 |

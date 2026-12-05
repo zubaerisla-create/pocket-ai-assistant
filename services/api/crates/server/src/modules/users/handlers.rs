@@ -34,7 +34,7 @@ pub struct DeleteMeRequest {
 #[utoipa::path(get, path = "/api/v1/me",
     responses((status = 200, body = Me), (status = 401, body = ErrorBody)))]
 pub async fn me(State(state): State<AppState>, user: CurrentUser) -> Result<Json<Me>, ApiError> {
-    let me = repo::find(&state.pool, user.id).await?;
+    let me = repo::find(&state.pool, user.id, &state.settings.admin_email).await?;
     me.map(Json).ok_or(ApiError::NotFound)
 }
 

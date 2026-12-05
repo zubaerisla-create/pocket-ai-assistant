@@ -8,9 +8,9 @@ import { CloseIcon, NewChatIcon, SidebarIcon } from "@/components/ui/icons";
 import { ActionButton } from "@/features/settings/account-actions";
 import { iconButton, useSidebar } from "./sidebar-state";
 
-type Props = { brand: string; name: string; isAdmin: boolean; conversations: Conversation[] };
+type Props = { brand: string; name: string; conversations: Conversation[] };
 
-export function Sidebar({ brand, name, isAdmin, conversations }: Props) {
+export function Sidebar({ brand, name, conversations }: Props) {
   const path = usePathname();
   const { open, setOpen, collapsed, setCollapsed } = useSidebar();
   const [menu, setMenu] = useState(false);
@@ -88,11 +88,6 @@ export function Sidebar({ brand, name, isAdmin, conversations }: Props) {
               <Link href="/settings" className={row}>
                 Settings
               </Link>
-              {isAdmin && (
-                <Link href="/admin" className={row}>
-                  Admin
-                </Link>
-              )}
               <ActionButton label="Log out" method="POST" path="/auth/logout" after="login" look="menu" />
             </div>
           )}

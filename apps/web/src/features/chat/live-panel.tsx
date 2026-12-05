@@ -25,8 +25,8 @@ export function LivePanel({ live }: { live: ReturnType<typeof useLive> }) {
           onChange={(event) => live.changeLanguage(event.target.value)}
           className="bg-surface text-sm text-muted"
         >
-          <option value="bn-BD">বাংলা</option>
           <option value="en-US">English</option>
+          <option value="bn-BD">বাংলা</option>
         </select>
         {!listening && (
           <Button look="quiet" onClick={live.interrupt}>

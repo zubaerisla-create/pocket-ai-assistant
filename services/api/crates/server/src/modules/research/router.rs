@@ -255,6 +255,234 @@ const QUESTION: &[&str] = &[
     "koto",
 ];
 
+/// Asking for stories rather than one fact: answered from dated headlines.
+const NEWS: &[&str] = &[
+    "news",
+    "headline",
+    "headlines",
+    "update",
+    "updates",
+    "happening",
+    "happened",
+    "developments",
+    "breaking",
+    "khobor",
+    "khabar",
+    "songbad",
+    "shongbad",
+    "ghotona",
+    "খবর",
+    "সংবাদ",
+    "শিরোনাম",
+    "আপডেট",
+    "ঘটনা",
+    "নিউজ",
+];
+
+/// Words that ask for news but name no topic, left out of the search.
+const FILLER: &[&str] = &[
+    "a",
+    "an",
+    "the",
+    "with",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "to",
+    "of",
+    "in",
+    "on",
+    "at",
+    "for",
+    "and",
+    "or",
+    "about",
+    "any",
+    "some",
+    "me",
+    "us",
+    "i",
+    "you",
+    "can",
+    "could",
+    "would",
+    "please",
+    "plz",
+    "pls",
+    "tell",
+    "give",
+    "show",
+    "find",
+    "search",
+    "get",
+    "share",
+    "know",
+    "what",
+    "whats",
+    "which",
+    "who",
+    "how",
+    "why",
+    "when",
+    "where",
+    "there",
+    "do",
+    "does",
+    "did",
+    "latest",
+    "recent",
+    "recently",
+    "new",
+    "newest",
+    "today",
+    "todays",
+    "tonight",
+    "now",
+    "current",
+    "currently",
+    "this",
+    "week",
+    "month",
+    "year",
+    "yesterday",
+    "top",
+    "big",
+    "biggest",
+    "main",
+    "important",
+    "major",
+    "news",
+    "headline",
+    "headlines",
+    "update",
+    "updates",
+    "happening",
+    "happened",
+    "developments",
+    "breaking",
+    "world",
+    "information",
+    "info",
+    "ajke",
+    "aj",
+    "ajker",
+    "ekhon",
+    "kalke",
+    "gotokal",
+    "sorboshesh",
+    "notun",
+    "khobor",
+    "khabar",
+    "songbad",
+    "shongbad",
+    "ghotona",
+    "ki",
+    "kii",
+    "ke",
+    "koto",
+    "কত",
+    "keno",
+    "kivabe",
+    "kemon",
+    "ache",
+    "achhe",
+    "acche",
+    "hoise",
+    "hoyeche",
+    "holo",
+    "hocche",
+    "dao",
+    "den",
+    "bolo",
+    "bolen",
+    "janao",
+    "janan",
+    "amake",
+    "amader",
+    "er",
+    "r",
+    "re",
+    "ta",
+    "ti",
+    "gula",
+    "gulo",
+    "kono",
+    "kichu",
+    "ekta",
+    "niye",
+    "somporke",
+    "bishoye",
+    "update",
+    "apdet",
+    "আজ",
+    "আজকে",
+    "আজকের",
+    "এখন",
+    "গতকাল",
+    "সর্বশেষ",
+    "সাম্প্রতিক",
+    "নতুন",
+    "খবর",
+    "সংবাদ",
+    "শিরোনাম",
+    "আপডেট",
+    "ঘটনা",
+    "নিউজ",
+    "কী",
+    "কি",
+    "কে",
+    "কেন",
+    "কেমন",
+    "আছে",
+    "হয়েছে",
+    "হলো",
+    "দাও",
+    "দিন",
+    "বলো",
+    "বলুন",
+    "জানাও",
+    "জানান",
+    "আমাকে",
+    "কোনো",
+    "কিছু",
+    "নিয়ে",
+    "সম্পর্কে",
+    "বিষয়ে",
+    "এর",
+    "র",
+    "টা",
+    "টি",
+    "গুলো",
+    "প্রধান",
+    "বড়",
+];
+
+/// True when the person asks for news stories.
+#[must_use]
+pub fn wants_news(question: &str) -> bool {
+    has(&question.to_lowercase(), NEWS)
+}
+
+/// The words of the question that name what it is about, for a news search.
+/// Empty for "what is the news today?".
+#[must_use]
+pub fn topic(question: &str) -> String {
+    question
+        .replace(['\'', '\u{2019}'], "")
+        .split(|c: char| c.is_whitespace() || (c.is_ascii_punctuation() && c != '-' && c != '.'))
+        .map(|word| word.trim_matches(|c: char| c == '.' || c == '-' || c == '।' || c == '?'))
+        .filter(|word| !word.is_empty())
+        .filter(|word| {
+            let lower = word.to_lowercase();
+            // "আজকের" and "news" alike, and "2026" says nothing a dated search does not.
+            !FILLER.contains(&lower.as_str()) && !lower.chars().all(|c| c.is_ascii_digit())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// English words match whole words; Bangla matches inside words too, as in "আজকের".
 fn has(text: &str, patterns: &[&str]) -> bool {
     let words: Vec<&str> = text
@@ -375,6 +603,19 @@ mod tests {
             plan("What is my sister's name?", false, true).intent,
             Intent::Personal
         );
+    }
+
+    #[test]
+    fn news_questions_name_their_topic() {
+        assert!(wants_news("latest AI news"));
+        assert!(wants_news("ajke bangladesh er khobor ki?"));
+        assert!(wants_news("আজকের খবর কী?"));
+        assert!(!wants_news("ajke dollar er rate koto?"));
+        assert_eq!(topic("Give me the latest AI news"), "AI");
+        assert_eq!(topic("ajke bangladesh er khobor ki?"), "bangladesh");
+        assert_eq!(topic("আজকের খবর কী?"), "");
+        assert_eq!(topic("What's new with OpenAI in 2026?"), "OpenAI");
+        assert_eq!(topic("Recent developments in AI"), "AI");
     }
 
     #[test]

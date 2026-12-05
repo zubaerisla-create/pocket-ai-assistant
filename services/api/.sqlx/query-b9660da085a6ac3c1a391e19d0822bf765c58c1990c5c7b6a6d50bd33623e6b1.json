@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO site_settings (id, signups_open) VALUES (true, $1)\n         ON CONFLICT (id) DO UPDATE SET signups_open = $1, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9660da085a6ac3c1a391e19d0822bf765c58c1990c5c7b6a6d50bd33623e6b1"
+}

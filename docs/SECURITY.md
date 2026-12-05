@@ -21,7 +21,7 @@ Login, register and reset give the same reply and do similar work whether or not
 ## Permissions
 - Every query includes `user_id`. Another user's item returns 404.
 - Handlers must ask for a `CurrentUser` value; without a login they cannot run.
-- Admin routes check the role on the server. First admin is made by a command-line tool.
+- Admin routes check on the server that the person is `ADMIN_EMAIL` with a confirmed email; everyone else gets 404. The `/admin` page is not linked anywhere and has its own log-in form.
 - Tests check every protected route as: no login, wrong user, right user.
 - **AI requests require a verified email.** This slows fake accounts spending our money.
 

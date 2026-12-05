@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET daily_request_limit = $2, daily_token_limit = $3,\n                disabled_at = CASE WHEN $4 THEN COALESCE(disabled_at, now()) END,\n                updated_at = now()\n         WHERE id = $1 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f7439b43bdfc62c8b6fdd271cebad6a140af6f249a7609e497f2d9bf25db10b"
+}

@@ -90,7 +90,7 @@ export function SessionItems({ sessions }: { sessions: SessionInfo[] }) {
     <ul className="flex flex-col gap-3">
       {sessions.map((session) => (
         <li key={session.id} className="flex items-center justify-between gap-4">
-          <span className="truncate text-sm">{session.user_agent ?? "Unknown device"}</span>
+          <span className="min-w-0 truncate text-sm" title={session.user_agent ?? undefined}>{session.user_agent ?? "Unknown device"}</span>
           {session.current ? (
             <span className="text-sm text-muted">This login</span>
           ) : (

@@ -37,16 +37,18 @@ pub struct WebSettings {
     /// Such as https://example.com, with no slash at the end.
     pub public_origin: String,
     pub allowed_countries: BTreeSet<String>,
-    /// When not empty, only these people can sign up.
-    pub invited_emails: BTreeSet<String>,
+    /// The only person who can use the admin pages, once their email is confirmed.
+    pub admin_email: String,
 }
+
+const DEFAULT_ADMIN: &str = "zubaerislam703@gmail.com";
 
 const SESSION_SECONDS: u32 = 60 * 24 * 60 * 60;
 
 impl WebSettings {
     #[must_use]
-    pub fn may_sign_up(&self, email: &str) -> bool {
-        self.invited_emails.is_empty() || self.invited_emails.contains(&email.to_lowercase())
+    pub fn is_admin(&self, email: &str, verified: bool) -> bool {
+        verified && email.eq_ignore_ascii_case(&self.admin_email)
     }
 
     fn is_https(&self) -> bool {
@@ -156,12 +158,10 @@ impl Config {
             web: WebSettings {
                 public_origin: origin(get("PUBLIC_URL"))?,
                 allowed_countries: countries(get("ALLOWED_COUNTRIES"))?,
-                invited_emails: get("INVITED_EMAILS")
-                    .unwrap_or_default()
-                    .split(',')
-                    .map(|email| email.trim().to_lowercase())
-                    .filter(|email| !email.is_empty())
-                    .collect(),
+                admin_email: get("ADMIN_EMAIL").map_or_else(
+                    || DEFAULT_ADMIN.to_owned(),
+                    |email| email.trim().to_lowercase(),
+                ),
             },
             app_name: get("APP_NAME").unwrap_or_else(|| "Pocket".to_owned()),
             mail: mail(&get)?,
@@ -381,14 +381,14 @@ mod tests {
     }
 
     #[test]
-    fn invitations_limit_sign_up_only_when_set() {
+    fn only_the_admin_email_is_admin_once_confirmed() {
         let db = ("DATABASE_URL", "postgres://x");
-        assert!(load(&[db]).unwrap().web.may_sign_up("any@x.com"));
-        let web = load(&[db, ("INVITED_EMAILS", "Me@x.com, you@x.com")])
-            .unwrap()
-            .web;
-        assert!(web.may_sign_up("ME@x.com"));
-        assert!(!web.may_sign_up("any@x.com"));
+        let web = load(&[db]).unwrap().web;
+        assert!(web.is_admin("ZubaerIslam703@gmail.com", true));
+        assert!(!web.is_admin("zubaerislam703@gmail.com", false));
+        assert!(!web.is_admin("any@x.com", true));
+        let web = load(&[db, ("ADMIN_EMAIL", " Me@x.com ")]).unwrap().web;
+        assert!(web.is_admin("me@x.com", true));
     }
 
     #[test]

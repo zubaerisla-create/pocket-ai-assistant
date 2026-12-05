@@ -13,7 +13,7 @@ x-api-env: &api-env
   AI_FAKE: ${AI_FAKE:-true}
   MAIL_NAME: ${MAIL_NAME:-}
   APP_PASSWORD: ${APP_PASSWORD:-}
-  INVITED_EMAILS: ${INVITED_EMAILS:-}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
   SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
   MAIL_FROM: ${MAIL_FROM:-Pocket <no-reply@localhost.test>}
 
