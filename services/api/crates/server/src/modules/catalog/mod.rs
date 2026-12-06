@@ -1,17 +1,25 @@
 //! Which AI models exist, who may use them, and what they cost.
 
+pub mod companies;
 pub mod handlers;
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use ai::{ChatProvider, Usage};
 use chrono::{DateTime, Utc};
+use secrecy::SecretString;
 use serde::Serialize;
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::ApiError;
+
+pub const FREE_GEMINI_NOTICE: &str =
+    "Test only. Google may read and use what you write. Do not share anything personal.";
 
 pub struct Provider {
     pub chat: Arc<dyn ChatProvider>,
@@ -23,10 +31,24 @@ pub struct Provider {
     pub notice: Option<String>,
 }
 
+/// A key (and account) saved on the admin page, with the connection made from it.
+type Keyed = HashMap<String, ((String, Option<String>), Arc<dyn ChatProvider>)>;
+
 #[derive(Clone)]
 pub struct Catalog {
     pool: PgPool,
+    /// Set up from the server's settings at start.
     providers: Arc<HashMap<String, Provider>>,
+    /// Made from keys the admin saved, and made again when a key changes.
+    keyed: Arc<Mutex<Keyed>>,
+}
+
+/// What a model's company gives: from a saved key, or from the settings.
+struct Using {
+    chat: Arc<dyn ChatProvider>,
+    free: bool,
+    slow: bool,
+    notice: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -75,19 +97,77 @@ impl Catalog {
         Self {
             pool,
             providers: Arc::new(providers),
+            keyed: Arc::default(),
         }
+    }
+
+    /// A key saved on the admin page wins over the server's settings.
+    fn using(&self, code: &str, key: Option<&str>, account: Option<&str>) -> Option<Using> {
+        if let Some(key) = key
+            && let Some(chat) = self.keyed_chat(code, key, account)
+        {
+            let gemini = code == "gemini";
+            return Some(Using {
+                chat,
+                // Gemini keys from AI Studio are free; the others are paid by the admin.
+                free: gemini,
+                slow: false,
+                notice: gemini.then(|| FREE_GEMINI_NOTICE.to_owned()),
+            });
+        }
+        let provider = self.providers.get(code)?;
+        Some(Using {
+            chat: provider.chat.clone(),
+            free: provider.free,
+            slow: provider.slow,
+            notice: provider.notice.clone(),
+        })
+    }
+
+    fn keyed_chat(
+        &self,
+        code: &str,
+        key: &str,
+        account: Option<&str>,
+    ) -> Option<Arc<dyn ChatProvider>> {
+        let mut keyed = self
+            .keyed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let wanted = (key.to_owned(), account.map(str::to_owned));
+        if let Some((saved, chat)) = keyed.get(code)
+            && *saved == wanted
+        {
+            return Some(chat.clone());
+        }
+        match companies::connect(code, &SecretString::from(key.to_owned()), account)? {
+            Ok(connection) => {
+                keyed.insert(code.to_owned(), (wanted, connection.chat.clone()));
+                Some(connection.chat)
+            }
+            Err(error) => {
+                tracing::warn!(code, %error, "a saved AI key could not be used");
+                None
+            }
+        }
+    }
+
+    /// True when the company has a key or was set up by the server's settings.
+    #[must_use]
+    pub fn ready(&self, code: &str, key: Option<&str>, account: Option<&str>) -> bool {
+        self.using(code, key, account).is_some()
     }
 
     pub async fn available(&self, user_id: Uuid) -> Result<Vec<ModelInfo>, ApiError> {
         let rows = sqlx::query!(
-            r#"SELECT m.id, m.name, p.code, p.name AS provider
+            r#"SELECT m.id, m.name, p.code, p.name AS provider, p.api_key, p.account_id
                FROM ai_models m
                JOIN ai_providers p ON p.code = m.provider_code
                JOIN plan_models pm ON pm.model_id = m.id
                JOIN users u ON u.plan_code = pm.plan_code
                WHERE u.id = $1 AND m.enabled AND p.enabled
                  AND (SELECT enabled FROM ai_switch)
-               ORDER BY m.sort_order"#,
+               ORDER BY p.sort_order, m.sort_order, m.name"#,
             user_id
         )
         .fetch_all(&self.pool)
@@ -95,12 +175,13 @@ impl Catalog {
         Ok(rows
             .into_iter()
             .filter_map(|row| {
-                let provider = self.providers.get(&row.code)?;
+                let using =
+                    self.using(&row.code, row.api_key.as_deref(), row.account_id.as_deref())?;
                 Some(ModelInfo {
                     id: row.id,
                     name: row.name,
                     provider: row.provider,
-                    notice: provider.notice.clone(),
+                    notice: using.notice,
                 })
             })
             .collect())
@@ -124,7 +205,8 @@ impl Catalog {
             return Err(ApiError::AiOff);
         }
         let row = sqlx::query!(
-            r#"SELECT m.remote_id, m.provider_code, m.context_tokens, m.max_output_tokens,
+            r#"SELECT m.remote_id, m.provider_code, m.context_tokens, m.max_output_tokens, p.api_key,
+                      p.account_id,
                       price.input_micros_per_million AS input,
                       price.cached_micros_per_million AS cached,
                       price.output_micros_per_million AS output
@@ -144,12 +226,15 @@ impl Catalog {
         .await?
         .ok_or(ApiError::ModelNotAvailable)?;
         let provider = self
-            .providers
-            .get(&row.provider_code)
+            .using(
+                &row.provider_code,
+                row.api_key.as_deref(),
+                row.account_id.as_deref(),
+            )
             .ok_or(ApiError::ModelNotAvailable)?;
         Ok(Route {
             model_id,
-            chat: provider.chat.clone(),
+            chat: provider.chat,
             slow: provider.slow,
             provider_code: row.provider_code,
             remote_id: row.remote_id,

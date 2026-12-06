@@ -70,7 +70,12 @@ use crate::{
         admin::plan,
         admin::update_plan,
         admin::learned,
-        admin::forget_learned
+        admin::forget_learned,
+        admin::models::providers,
+        admin::models::save_key,
+        admin::models::offered,
+        admin::models::add_model,
+        admin::models::update_model
     ),
     components(schemas(ErrorBody, Step))
 )]

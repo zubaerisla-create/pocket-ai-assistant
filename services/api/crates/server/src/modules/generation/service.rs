@@ -38,9 +38,11 @@ const LEASE_SECONDS: f64 = 60.0;
 const KEEP_EVENTS: Duration = Duration::from_secs(60);
 /// Room kept for evidence, in tokens.
 const MAX_EVIDENCE_TOKENS: usize = 3000;
-/// A model without a graphics card reads about 50 tokens a second, so it gets
+/// A model without a graphics card reads about 20 to 50 tokens a second, so it gets
 /// less to read: the best evidence and the newest messages only.
-const SLOW_EVIDENCE_TOKENS: usize = 1200;
+/// Too little, and the facts asked for are left out; each 100 tokens costs the
+/// local model about 3 seconds.
+const SLOW_EVIDENCE_TOKENS: usize = 2000;
 const SLOW_HISTORY_TOKENS: usize = 1500;
 
 /// Who the assistant says it is.
@@ -53,8 +55,8 @@ impl Identity {
     fn rules(&self) -> String {
         let me = self.describe();
         format!(
-            "You are {me}. If asked who you are, who made you or which model you are, say \
-             you are {me}. Never say you are Qwen, ChatGPT, Gemini, Llama or any other \
+            "You are {me}. Do not introduce yourself unless asked. If asked who you are, who \
+             made you or which model you are, say you are {me}. Never say you are Qwen, ChatGPT, Gemini, Llama or any other \
              company's model, and never say you were made by Alibaba, OpenAI, Google or Meta."
         )
     }
@@ -101,7 +103,7 @@ impl Identity {
 
 #[derive(Clone)]
 pub struct GenerationService {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
     catalog: Catalog,
     usage: UsageService,
     news: News,

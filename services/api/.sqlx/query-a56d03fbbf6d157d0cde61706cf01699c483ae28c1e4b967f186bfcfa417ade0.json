@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ai_providers SET api_key = $2, account_id = $3, key_updated_at = now()\n         WHERE code = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a56d03fbbf6d157d0cde61706cf01699c483ae28c1e4b967f186bfcfa417ade0"
+}

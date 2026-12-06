@@ -10,6 +10,8 @@ pub struct Review {
     /// Empty when nothing looks wrong.
     pub notes: Vec<String>,
     pub cited: usize,
+    /// Numbers in the answer that no source has: probably made up.
+    pub unsupported: Vec<String>,
 }
 
 /// `conflicts`: the numbers sources disagree on, as pairs of differing values.
@@ -51,9 +53,10 @@ pub fn review(
         .into_iter()
         .take(4)
         .collect();
-    if sources > 0 && !unsupported.is_empty() {
-        let mut shown = unsupported;
-        shown.sort();
+    let mut unsupported = if sources > 0 { unsupported } else { Vec::new() };
+    unsupported.sort();
+    if !unsupported.is_empty() {
+        let shown = unsupported.clone();
         notes.push(format!(
             "Numbers not found in the sources: {}",
             shown.join(", ")
@@ -88,6 +91,7 @@ pub fn review(
     Review {
         notes,
         cited: cited.len(),
+        unsupported,
     }
 }
 
@@ -149,6 +153,7 @@ mod tests {
         assert_eq!(
             found,
             Review {
+                unsupported: vec![],
                 notes: vec![],
                 cited: 2
             }

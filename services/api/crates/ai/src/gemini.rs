@@ -5,14 +5,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::{StreamExt, stream};
-use reqwest::{StatusCode, header::HeaderValue};
+use reqwest::header::HeaderValue;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    ChatEvent, ChatProvider, ChatRequest, ChatStream, Finish, ProviderError, Role, SpeechProvider,
-    Usage, sse::Decoder,
+    ChatEvent, ChatProvider, ChatRequest, ChatStream, Finish, ModelLister, ProviderError,
+    RemoteModel, Role, SpeechProvider, Usage, chat_model, sse::Decoder, status_error,
 };
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com";
@@ -82,6 +82,40 @@ impl SpeechProvider for Gemini {
 }
 
 #[async_trait]
+impl ModelLister for Gemini {
+    async fn models(&self) -> Result<Vec<RemoteModel>, ProviderError> {
+        let response = self
+            .client
+            .get(format!("{}/v1beta/models?pageSize=1000", self.base_url))
+            .header("x-goog-api-key", self.key.clone())
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|_| ProviderError::Unavailable)?;
+        if !response.status().is_success() {
+            return Err(status_error(response.status()));
+        }
+        let body: Value = response.json().await.map_err(|_| ProviderError::Protocol)?;
+        let list = body["models"].as_array().ok_or(ProviderError::Protocol)?;
+        Ok(list
+            .iter()
+            .filter(|model| {
+                model["supportedGenerationMethods"]
+                    .as_array()
+                    .is_some_and(|ways| ways.iter().any(|way| way == "generateContent"))
+            })
+            .filter_map(|model| {
+                let id = model["name"].as_str()?.strip_prefix("models/")?;
+                chat_model(id).then(|| RemoteModel {
+                    id: id.to_owned(),
+                    name: model["displayName"].as_str().unwrap_or(id).to_owned(),
+                })
+            })
+            .collect())
+    }
+}
+
+#[async_trait]
 impl ChatProvider for Gemini {
     async fn stream(&self, request: ChatRequest) -> Result<ChatStream, ProviderError> {
         let response = self
@@ -140,16 +174,6 @@ fn body(request: &ChatRequest) -> Value {
         },
         "input": input,
     })
-}
-
-fn status_error(status: StatusCode) -> ProviderError {
-    match status.as_u16() {
-        401 | 403 => ProviderError::Auth,
-        429 => ProviderError::RateLimited,
-        408 | 500..=599 => ProviderError::Unavailable,
-        400..=499 => ProviderError::InvalidRequest,
-        _ => ProviderError::Protocol,
-    }
 }
 
 #[derive(Deserialize)]

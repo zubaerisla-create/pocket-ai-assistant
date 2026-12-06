@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO model_prices VALUES ($1, '2026-01-01 00:00+00', 0, 0, 0)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ef54a050388c56f7061780cf80c54d49877add9c03332d6a39d994a4463aa976"
+}

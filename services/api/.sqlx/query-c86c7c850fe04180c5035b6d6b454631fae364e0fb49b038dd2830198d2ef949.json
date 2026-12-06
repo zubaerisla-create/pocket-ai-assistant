@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ai_models\n             (provider_code, remote_id, name, sort_order, context_tokens, max_output_tokens)\n         VALUES ($1, $2, $3,\n                 (SELECT COALESCE(max(sort_order), 0) + 1 FROM ai_models WHERE provider_code = $1),\n                 $4, $5)\n         ON CONFLICT (provider_code, remote_id) DO UPDATE SET name = $3, enabled = true\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ai_models",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c86c7c850fe04180c5035b6d6b454631fae364e0fb49b038dd2830198d2ef949"
+}

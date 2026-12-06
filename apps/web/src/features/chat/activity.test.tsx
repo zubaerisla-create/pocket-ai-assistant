@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
-import { ActivityPanel, linkCitations } from "./activity";
+import { ActivityPanel, linkCitations, SourceList } from "./activity";
 import { withStep } from "./use-chat";
 
 afterEach(cleanup);
@@ -36,5 +36,12 @@ it("shows the current step and opens to show all", async () => {
   await userEvent.click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("Understood the question")).toBeTruthy();
+  expect(screen.getByText("a.co")).toBeTruthy();
+});
+
+it("keeps the sources closed until asked", async () => {
+  render(<SourceList sources={[source]} />);
+  expect(screen.queryByText("a.co")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /1 source/ }));
   expect(screen.getByText("a.co")).toBeTruthy();
 });

@@ -68,6 +68,47 @@
         }
       }
     },
+    "/api/v1/admin/models/{id}": {
+      "patch": {
+        "tags": [
+          "admin::models"
+        ],
+        "operationId": "update_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/overview": {
       "get": {
         "tags": [
@@ -140,6 +181,190 @@
         },
         "responses": {
           "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers": {
+      "get": {
+        "tags": [
+          "admin::models"
+        ],
+        "operationId": "providers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProviderList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers/{code}/key": {
+      "put": {
+        "tags": [
+          "admin::models"
+        ],
+        "summary": "The key is tried first: a key the company refuses is not saved. Models the\nkey cannot use are then hidden from the chat.",
+        "operationId": "save_key",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedKey"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers/{code}/models": {
+      "post": {
+        "tags": [
+          "admin::models"
+        ],
+        "summary": "Adds a model, shown in the chat. Adding one that is there shows it again.",
+        "operationId": "add_model",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers/{code}/offered": {
+      "get": {
+        "tags": [
+          "admin::models"
+        ],
+        "summary": "Every chat model the saved key may use, as the company lists them now.",
+        "operationId": "offered",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferedList"
+                }
+              }
+            }
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1773,6 +1998,127 @@
           }
         }
       },
+      "AddModelRequest": {
+        "type": "object",
+        "required": [
+          "remote_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What people see in the chat."
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "The company's name for it, such as \"gpt-5\"."
+          }
+        }
+      },
+      "AdminModel": {
+        "type": "object",
+        "required": [
+          "id",
+          "remote_id",
+          "name",
+          "shown"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "The company's name for it, such as \"gpt-5\"."
+          },
+          "shown": {
+            "type": "boolean",
+            "description": "Shown in the chat's model list once the company is ready."
+          }
+        }
+      },
+      "AdminProvider": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "takes_key",
+          "ready",
+          "needs_account",
+          "models"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "key_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The start and end of the saved key; the key itself is never sent."
+          },
+          "key_page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the admin can make a key."
+          },
+          "key_updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminModel"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "needs_account": {
+            "type": "boolean",
+            "description": "True when the key needs an account ID too, as at Cloudflare."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "True when its shown models are in the chat now."
+          },
+          "takes_key": {
+            "type": "boolean",
+            "description": "True when the admin gives this company a key here."
+          }
+        }
+      },
+      "AdminProviderList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminProvider"
+            }
+          }
+        }
+      },
       "AdminUser": {
         "type": "object",
         "required": [
@@ -2575,6 +2921,40 @@
           }
         ]
       },
+      "OfferedList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferedModel"
+            }
+          }
+        }
+      },
+      "OfferedModel": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "added"
+        ],
+        "properties": {
+          "added": {
+            "type": "boolean",
+            "description": "Already in the list on the admin page."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "Overview": {
         "type": "object",
         "required": [
@@ -2713,6 +3093,40 @@
           },
           "token": {
             "type": "string"
+          }
+        }
+      },
+      "SaveKeyRequest": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for companies that ask for one, such as Cloudflare."
+          },
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty or missing removes the key."
+          }
+        }
+      },
+      "SavedKey": {
+        "type": "object",
+        "required": [
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Models hidden from the chat because the key cannot use them."
           }
         }
       },
@@ -2909,6 +3323,18 @@
         "properties": {
           "display_name": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateModelRequest": {
+        "type": "object",
+        "required": [
+          "shown"
+        ],
+        "properties": {
+          "shown": {
+            "type": "boolean",
+            "description": "Shown in the chat's model list."
           }
         }
       },

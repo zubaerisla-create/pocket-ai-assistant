@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.name, p.code, p.name AS provider\n               FROM ai_models m\n               JOIN ai_providers p ON p.code = m.provider_code\n               JOIN plan_models pm ON pm.model_id = m.id\n               JOIN users u ON u.plan_code = pm.plan_code\n               WHERE u.id = $1 AND m.enabled AND p.enabled\n                 AND (SELECT enabled FROM ai_switch)\n               ORDER BY m.sort_order",
+  "query": "SELECT m.id, m.name, p.code, p.name AS provider, p.api_key, p.account_id\n               FROM ai_models m\n               JOIN ai_providers p ON p.code = m.provider_code\n               JOIN plan_models pm ON pm.model_id = m.id\n               JOIN users u ON u.plan_code = pm.plan_code\n               WHERE u.id = $1 AND m.enabled AND p.enabled\n                 AND (SELECT enabled FROM ai_switch)\n               ORDER BY p.sort_order, m.sort_order, m.name",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,28 @@
             "name": "name"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "api_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_providers",
+            "name": "api_key"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "account_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_providers",
+            "name": "account_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -57,8 +79,10 @@
       false,
       false,
       false,
-      false
+      false,
+      true,
+      true
     ]
   },
-  "hash": "d10eddb4690d98816eab5082bee15b274a7548b932bf508ccbc0c445c9255108"
+  "hash": "13a884587371dd668c66b19661d591557f61a58a8d845a748d3ef1a633d2271a"
 }

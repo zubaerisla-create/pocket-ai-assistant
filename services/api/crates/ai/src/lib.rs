@@ -1,13 +1,16 @@
 //! Talks to AI providers. Knows nothing about users, HTTP handlers or the
 //! database. Dropping a stream cancels the provider call.
 
+pub mod anthropic;
 pub mod fake;
 pub mod gemini;
 pub mod local;
+pub mod openai;
 mod sse;
 
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
+use reqwest::StatusCode;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +69,8 @@ pub enum ProviderError {
     InvalidRequest,
     #[error("the provider did not accept our key")]
     Auth,
+    #[error("the provider no longer offers this model")]
+    ModelNotFound,
     #[error("the provider sent something unexpected")]
     Protocol,
 }
@@ -101,4 +106,73 @@ pub trait SpeechProvider: Send + Sync {
 pub trait HearingProvider: Send + Sync {
     /// Turns recorded sound into text. `language` is a code such as "bn".
     async fn hear(&self, audio: Vec<u8>, language: &str) -> Result<String, ProviderError>;
+}
+
+/// A model a provider offers, as its list says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteModel {
+    pub id: String,
+    pub name: String,
+}
+
+#[async_trait]
+pub trait ModelLister: Send + Sync {
+    /// The chat models this key may use. Fails with `Auth` for a bad key.
+    async fn models(&self) -> Result<Vec<RemoteModel>, ProviderError>;
+}
+
+/// Reads why a provider said no. A model it no longer offers is told apart,
+/// so it can be hidden.
+pub(crate) async fn refusal(response: reqwest::Response) -> ProviderError {
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    let lower = body.to_lowercase();
+    let gone = lower.contains("model_not_found")
+        || lower.contains("model not found")
+        || (lower.contains("model") && lower.contains("does not exist"))
+        || (lower.contains("model") && lower.contains("not_found_error"));
+    if gone && (400..500).contains(&status.as_u16()) && status.as_u16() != 401 {
+        return ProviderError::ModelNotFound;
+    }
+    let shown: String = body.chars().take(300).collect();
+    tracing::warn!(status = status.as_u16(), body = %shown, "the AI company said no");
+    status_error(status)
+}
+
+pub(crate) fn status_error(status: StatusCode) -> ProviderError {
+    match status.as_u16() {
+        401 | 403 => ProviderError::Auth,
+        429 => ProviderError::RateLimited,
+        408 | 500..=599 => ProviderError::Unavailable,
+        400..=499 => ProviderError::InvalidRequest,
+        _ => ProviderError::Protocol,
+    }
+}
+
+/// Lists mix in models for pictures, sound and search; only chat models are kept.
+pub(crate) fn chat_model(id: &str) -> bool {
+    const NOT_CHAT: &[&str] = &[
+        "embed",
+        "embedding",
+        "tts",
+        "whisper",
+        "transcribe",
+        "audio",
+        "realtime",
+        "dall-e",
+        "image",
+        "moderation",
+        "davinci",
+        "babbage",
+        "search",
+        "rerank",
+        "guard",
+        "ocr",
+        "sora",
+        "imagen",
+        "veo",
+        "computer-use",
+    ];
+    let id = id.to_lowercase();
+    !NOT_CHAT.iter().any(|word| id.contains(word))
 }

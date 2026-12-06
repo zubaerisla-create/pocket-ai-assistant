@@ -1,11 +1,10 @@
 "use client";
 
 import type { MessageView, ModelInfo } from "@assistant/api-client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowDownIcon,
   CheckIcon,
-  ChevronDownIcon,
   CopyIcon,
   SpeakerIcon,
   StopIcon,
@@ -24,12 +23,29 @@ import { useLive } from "./use-live";
 
 const EXAMPLES = ["Plan my week", "Explain an idea simply", "Help me write an email"];
 const NEAR_BOTTOM_PX = 80;
+const MODEL_KEY = "pocket.model";
+
+function readSavedModel() {
+  return window.localStorage.getItem(MODEL_KEY);
+}
+
+function onStorage(changed: () => void) {
+  window.addEventListener("storage", changed);
+  return () => window.removeEventListener("storage", changed);
+}
 
 type Props = { conversationId: string | null; initial: MessageView[]; models: ModelInfo[] };
 
 export function ChatView({ conversationId, initial, models }: Props) {
   const chat = useChat(conversationId, initial);
-  const [modelId, setModelId] = useState(models[0]?.id ?? "");
+  // The chosen model stays chosen in new chats, which load a fresh page.
+  const saved = useSyncExternalStore(onStorage, readSavedModel, () => null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const modelId = [picked, saved, models[0]?.id].find((id) => id && models.some((model) => model.id === id)) ?? "";
+  function chooseModel(id: string) {
+    setPicked(id);
+    window.localStorage.setItem(MODEL_KEY, id);
+  }
   const [useInternet, setUseInternet] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
@@ -59,6 +75,9 @@ export function ChatView({ conversationId, initial, models }: Props) {
       )}
       {live.phase === "off" ? (
         <Composer
+          models={models}
+          modelId={modelId}
+          onModel={chooseModel}
           ready={Boolean(modelId)}
           notice={models.find((model) => model.id === modelId)?.notice}
           busy={chat.busy}
@@ -74,27 +93,7 @@ export function ChatView({ conversationId, initial, models }: Props) {
     </>
   );
 
-  const top = (
-    <TopBar>
-      <label className="relative inline-flex min-w-0 items-center rounded-menu hover:bg-hover">
-        <span className="sr-only">AI model</span>
-        <select
-          value={modelId}
-          onChange={(event) => setModelId(event.target.value)}
-          disabled={models.length === 0}
-          className="min-w-0 max-w-full appearance-none truncate bg-transparent py-2 pr-8 pl-3 text-lg font-medium outline-none"
-        >
-          {models.length === 0 && <option value="">No AI is available</option>}
-          {models.map((model) => (
-            <option key={model.id} value={model.id}>
-              {model.name}
-            </option>
-          ))}
-        </select>
-        <ChevronDownIcon className="pointer-events-none absolute right-2 size-4 text-muted" />
-      </label>
-    </TopBar>
-  );
+  const top = <TopBar />;
 
   if (chat.messages.length === 0) {
     return (

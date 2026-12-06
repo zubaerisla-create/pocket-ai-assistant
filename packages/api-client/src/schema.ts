@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/models/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_model"];
+        trace?: never;
+    };
     "/api/v1/admin/overview": {
         parameters: {
             query?: never;
@@ -61,6 +77,76 @@ export interface paths {
         };
         get: operations["plan"];
         put: operations["update_plan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/providers/{code}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The key is tried first: a key the company refuses is not saved. Models the
+         *     key cannot use are then hidden from the chat.
+         */
+        put: operations["save_key"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/providers/{code}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a model, shown in the chat. Adding one that is there shows it again. */
+        post: operations["add_model"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/providers/{code}/offered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every chat model the saved key may use, as the company lists them now. */
+        get: operations["offered"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -740,6 +826,42 @@ export interface components {
             sources: components["schemas"]["SourceRef"][];
             steps: components["schemas"]["Step"][];
         };
+        AddModelRequest: {
+            /** @description What people see in the chat. */
+            name: string;
+            /** @description The company's name for it, such as "gpt-5". */
+            remote_id: string;
+        };
+        AdminModel: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description The company's name for it, such as "gpt-5". */
+            remote_id: string;
+            /** @description Shown in the chat's model list once the company is ready. */
+            shown: boolean;
+        };
+        AdminProvider: {
+            account_id?: string | null;
+            code: string;
+            /** @description The start and end of the saved key; the key itself is never sent. */
+            key_hint?: string | null;
+            /** @description Where the admin can make a key. */
+            key_page?: string | null;
+            /** Format: date-time */
+            key_updated_at?: string | null;
+            models: components["schemas"]["AdminModel"][];
+            name: string;
+            /** @description True when the key needs an account ID too, as at Cloudflare. */
+            needs_account: boolean;
+            /** @description True when its shown models are in the chat now. */
+            ready: boolean;
+            /** @description True when the admin gives this company a key here. */
+            takes_key: boolean;
+        };
+        AdminProviderList: {
+            items: components["schemas"]["AdminProvider"][];
+        };
         AdminUser: {
             /** Format: date-time */
             created_at: string;
@@ -994,6 +1116,15 @@ export interface components {
             /** @description Shown only now. Keep it secret. */
             key: string;
         };
+        OfferedList: {
+            items: components["schemas"]["OfferedModel"][];
+        };
+        OfferedModel: {
+            /** @description Already in the list on the admin page. */
+            added: boolean;
+            id: string;
+            name: string;
+        };
         Overview: {
             /** Format: int64 */
             active_today: number;
@@ -1046,6 +1177,16 @@ export interface components {
         ResetRequest: {
             password: string;
             token: string;
+        };
+        SaveKeyRequest: {
+            /** @description Only for companies that ask for one, such as Cloudflare. */
+            account_id?: string | null;
+            /** @description Empty or missing removes the key. */
+            api_key?: string | null;
+        };
+        SavedKey: {
+            /** @description Models hidden from the chat because the key cannot use them. */
+            hidden: string[];
         };
         SendRequest: {
             /** Format: uuid */
@@ -1108,6 +1249,10 @@ export interface components {
         UpdateMeRequest: {
             display_name: string;
         };
+        UpdateModelRequest: {
+            /** @description Shown in the chat's model list. */
+            shown: boolean;
+        };
         UpdateUserRequest: {
             /**
              * Format: int32
@@ -1168,6 +1313,37 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_model: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateModelRequest"];
+            };
+        };
         responses: {
             204: {
                 headers: {
@@ -1257,6 +1433,150 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProviderList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveKeyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedKey"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_model: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddModelRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    offered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferedList"];
+                };
             };
             404: {
                 headers: {

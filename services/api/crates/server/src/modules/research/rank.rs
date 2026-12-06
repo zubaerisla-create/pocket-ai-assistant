@@ -37,6 +37,7 @@ pub fn rank(
             .collect()
     };
     let docs: Vec<Vec<String>> = texts.iter().map(|text| words(text)).collect();
+    let query = mend_typos(query, &docs);
     let bm25 = bm25(&query, &docs);
     let similarity: Option<Vec<f32>> = vectors.map(|(question, vectors)| {
         vectors
@@ -111,6 +112,52 @@ fn bm25(query: &[String], docs: &[Vec<String>]) -> Vec<f32> {
         .collect()
 }
 
+/// A question word that no text has, such as "highesy", becomes the text word
+/// one letter away from it that is used most, such as "highest".
+fn mend_typos(query: Vec<String>, docs: &[Vec<String>]) -> Vec<String> {
+    let mut uses: HashMap<&str, usize> = HashMap::new();
+    for word in docs.iter().flatten() {
+        *uses.entry(word.as_str()).or_default() += 1;
+    }
+    query
+        .into_iter()
+        .map(|word| {
+            if uses.contains_key(word.as_str()) || word.chars().count() < MIN_TYPO_CHARS {
+                return word;
+            }
+            uses.iter()
+                .filter(|(known, _)| one_letter_apart(&word, known))
+                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                .map_or(word, |(known, _)| (*known).to_owned())
+        })
+        .collect()
+}
+
+/// Words shorter than this are too easily mistaken for others.
+const MIN_TYPO_CHARS: usize = 5;
+
+/// One letter changed, added, removed or two neighbours swapped.
+fn one_letter_apart(a: &str, b: &str) -> bool {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > 1 || a == b {
+        return false;
+    }
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let (rest_a, rest_b) = (&a[start..], &b[start..]);
+    match rest_a.len().cmp(&rest_b.len()) {
+        std::cmp::Ordering::Equal => {
+            rest_a[1..] == rest_b[1..]
+                || (rest_a.len() >= 2
+                    && rest_a[0] == rest_b[1]
+                    && rest_a[1] == rest_b[0]
+                    && rest_a[2..] == rest_b[2..])
+        }
+        std::cmp::Ordering::Greater => rest_a[1..] == *rest_b,
+        std::cmp::Ordering::Less => *rest_a == rest_b[1..],
+    }
+}
+
 /// 1 for the highest value, 2 for the next, and so on.
 fn ranks(values: &[f32]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..values.len()).collect();
@@ -125,6 +172,26 @@ fn ranks(values: &[f32]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typos_find_the_word_meant() {
+        assert!(one_letter_apart("highesy", "highest"));
+        assert!(!one_letter_apart("cirecket", "cricket"));
+        assert!(one_letter_apart("indvidual", "individual"));
+        assert!(one_letter_apart("recieve", "receive"));
+        assert!(one_letter_apart("score", "store"));
+        assert!(!one_letter_apart("highest", "highest"));
+        let ranked = rank(
+            "highesy score ipl",
+            &[
+                "Weather is sunny today in Dhaka",
+                "The highest score in IPL is 287",
+            ],
+            None,
+            &[0.5, 0.5],
+        );
+        assert_eq!(ranked[0].index, 1);
+    }
 
     #[test]
     fn the_matching_text_comes_first() {

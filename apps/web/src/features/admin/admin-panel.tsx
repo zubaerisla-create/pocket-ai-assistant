@@ -8,7 +8,7 @@ import { ActionButton } from "@/features/settings/account-actions";
 import { Meter } from "@/features/settings/usage";
 import { ApiFailure, send } from "@/lib/browser-api";
 
-const input = "w-full min-w-0 rounded-control border border-border bg-surface px-3 py-2";
+export const input = "w-full min-w-0 rounded-control border border-border bg-surface px-3 py-2";
 
 /** Empty text means no number. */
 function toNumber(text: string): number | null {
@@ -16,21 +16,23 @@ function toNumber(text: string): number | null {
   return trimmed === "" ? null : Number(trimmed);
 }
 
-function useSave() {
+export function useSave() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  async function save(method: "PATCH" | "PUT", path: string, body: unknown) {
+  async function save(method: "PATCH" | "PUT" | "POST", path: string, body: unknown): Promise<boolean> {
     setBusy(true);
     setMessage("");
     try {
       await send(method, path, { body, loggedIn: true });
       setMessage("Saved");
       router.refresh();
+      return true;
     } catch (error) {
       if (!(error instanceof ApiFailure)) throw error;
       setMessage(Object.values(error.fields)[0] ?? error.message);
+      return false;
     } finally {
       setBusy(false);
     }

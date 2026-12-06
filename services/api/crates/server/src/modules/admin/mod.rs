@@ -22,6 +22,8 @@ use crate::{
     validate::Validator,
 };
 
+pub mod models;
+
 const MOST_REQUESTS: i64 = 100_000;
 const MOST_TOKENS: i64 = 1_000_000_000;
 
@@ -37,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/admin/plan", get(plan).put(update_plan))
         .route("/admin/learned", get(learned))
         .route("/admin/learned/{id}", delete(forget_learned))
+        .merge(models::routes())
 }
 
 /// The logged-in admin. Others get "not found", so the pages stay hidden.

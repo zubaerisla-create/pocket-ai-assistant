@@ -15,6 +15,10 @@ const MAX_PAGE_BYTES: usize = 1536 * 1024;
 const MAX_REDIRECTS: usize = 3;
 const MAX_TEXT_CHARS: usize = 20_000;
 const MIN_LINE_CHARS: usize = 40;
+/// A table row, such as one match in a schedule, is short but worth keeping.
+const MIN_ROW_CHARS: usize = 16;
+const CELL: &str = " · ";
+const MAX_ROW_CHARS: usize = 240;
 
 pub struct Page {
     pub url: String,
@@ -184,7 +188,7 @@ const DROPPED: [&str; 11] = [
     "script", "style", "noscript", "svg", "nav", "header", "footer", "aside", "form", "iframe",
     "template",
 ];
-const BREAKS: [&str; 18] = [
+const BREAKS: [&str; 17] = [
     "p",
     "div",
     "br",
@@ -200,7 +204,6 @@ const BREAKS: [&str; 18] = [
     "article",
     "blockquote",
     "pre",
-    "td",
     "dd",
     "dt",
 ];
@@ -219,11 +222,14 @@ pub fn clean(url: &str, html: &str) -> Page {
         })
         .unwrap_or_default();
     let published = date(&lower, html);
-    // The article alone, when the page marks it.
-    let body = between(&lower, html, "<article", "</article>")
+    // The article alone, when the page marks it and it holds most of the page.
+    // A schedule page may mark only a small "questions" box as its article.
+    let whole = readable(html);
+    let text = between(&lower, html, "<article", "</article>")
         .or_else(|| between(&lower, html, "<main", "</main>"))
-        .unwrap_or_else(|| html.to_owned());
-    let text = readable(&body);
+        .map(|body| readable(&body))
+        .filter(|part| part.chars().count() * 2 >= whole.chars().count())
+        .unwrap_or(whole);
     Page {
         url: url.to_owned(),
         title: title.chars().take(200).collect(),
@@ -262,6 +268,8 @@ fn readable(html: &str) -> String {
             None if !closing && !tag.ends_with('/') && DROPPED.contains(&name.as_str()) => {
                 skipping = Some(name);
             }
+            // Cells of one row stay on one line: a schedule reads row by row.
+            None if !closing && (name == "td" || name == "th") => out.push_str(CELL),
             None if BREAKS.contains(&name.as_str()) => out.push('\n'),
             None => out.push(' '),
         }
@@ -270,13 +278,46 @@ fn readable(html: &str) -> String {
         out.push_str(rest);
     }
     let text = decode(&out);
-    let lines: Vec<String> = text
-        .lines()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        // Menus and buttons are short; sentences are long.
-        .filter(|line| line.chars().count() >= MIN_LINE_CHARS)
-        .collect();
+    // Menus and buttons are short; sentences are long. Short lines next to each
+    // other are joined, so a schedule built of small boxes ("Dec 13", "SA vs
+    // BAN", "6:30 PM") stays one row; a row is kept when it holds a number.
+    let mut lines: Vec<String> = Vec::new();
+    let mut run: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line = line.trim_start_matches(CELL.trim()).trim().to_owned();
+        if line.is_empty() {
+            continue;
+        }
+        if line.chars().count() >= MIN_LINE_CHARS {
+            keep_row(&mut run, &mut lines);
+            lines.push(line);
+        } else if line.contains(CELL) {
+            // A table row of its own.
+            keep_row(&mut run, &mut lines);
+            run.push(line);
+            keep_row(&mut run, &mut lines);
+        } else {
+            run.push(line);
+            if run.iter().map(String::len).sum::<usize>() > MAX_ROW_CHARS {
+                keep_row(&mut run, &mut lines);
+            }
+        }
+    }
+    keep_row(&mut run, &mut lines);
     lines.join("\n").chars().take(MAX_TEXT_CHARS).collect()
+}
+
+/// Short lines joined as one row, kept when they say something with a number.
+fn keep_row(run: &mut Vec<String>, lines: &mut Vec<String>) {
+    let row = run.join(CELL);
+    run.clear();
+    if row.chars().count() >= MIN_ROW_CHARS
+        && row.contains(CELL)
+        && row.chars().any(|c| c.is_ascii_digit())
+    {
+        lines.push(row);
+    }
 }
 
 fn between(lower: &str, html: &str, open: &str, close: &str) -> Option<String> {
@@ -402,6 +443,31 @@ mod tests {
             page.text,
             "The dollar sold for 122 taka at banks in Dhaka on Thursday.\n\
              বাংলাদেশ ব্যাংক বলেছে ডলারের দাম স্থিতিশীল থাকবে বলে আশা করা যায়।"
+        );
+    }
+
+    #[test]
+    fn schedule_rows_are_kept() {
+        let html = "<main><table><tr><th>Date</th><th>Match</th></tr>\
+            <tr><td>Sun, 13 Dec</td><td>1st T20I</td><td>BAN v SA</td></tr>\
+            <tr><td>Home</td><td>About</td></tr></table></main>";
+        assert_eq!(
+            clean("https://a.co/s", html).text,
+            "Sun, 13 Dec · 1st T20I · BAN v SA"
+        );
+    }
+
+    #[test]
+    fn small_boxes_become_one_row() {
+        let html = "<main><div><span>Menu</span></div><div><span>Shop</span></div>\
+            <div class='match'><div>Dec 13</div><div>SA vs BAN</div><div>6:30 PM</div></div></main>";
+        assert_eq!(
+            clean("https://a.co/s", html).text,
+            "Menu · Shop · Dec 13 · SA vs BAN · 6:30 PM"
+        );
+        assert_eq!(
+            clean("https://a.co/m", "<div>Home</div><div>About</div>").text,
+            ""
         );
     }
 

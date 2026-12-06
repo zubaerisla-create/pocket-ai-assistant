@@ -11,12 +11,9 @@ export function ActivityPanel({ activity, running }: { activity: Activity; runni
   const steps = activity.steps;
   if (steps.length === 0) return null;
   const current = [...steps].reverse().find((step) => step.state === "running");
-  const warnings = steps.filter((step) => step.state === "warning").length;
-  const summary = current
-    ? `${current.title}…`
-    : `${running ? "Working" : "Done"} · ${steps.length} steps` +
-      (activity.sources.length ? ` · ${activity.sources.length} sources` : "") +
-      (warnings ? ` · ${warnings} to check` : "");
+  // Closed, only what matters: what it is doing now, or where the answer came from.
+  const searched = activity.sources.some((source) => source.url);
+  const summary = current ? `${current.title}…` : running ? "Working…" : searched ? "Searched the web" : "Details";
 
   return (
     <div className="mb-3">
@@ -27,7 +24,7 @@ export function ActivityPanel({ activity, running }: { activity: Activity; runni
         onClick={() => setOpen(!open)}
         className="-ml-1 inline-flex max-w-full items-center gap-2 rounded-control px-1 py-0.5 text-sm text-muted hover:text-text"
       >
-        {current ? <Spinner /> : <StateIcon state={warnings ? "warning" : "done"} />}
+        {current ? <Spinner /> : <StateIcon state="done" />}
         <span className={`truncate ${current ? "motion-safe:animate-pulse" : ""}`}>{summary}</span>
         <ChevronDownIcon className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -87,36 +84,49 @@ function StateIcon({ state }: { state: Step["state"] }) {
   return <CheckIcon className="size-3.5 shrink-0" />;
 }
 
-/** The numbered sources under an answer. */
+/** The numbered sources under an answer, closed until asked for. */
 export function SourceList({ sources }: { sources: SourceRef[] }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   if (sources.length === 0) return null;
   return (
-    <div className="pt-3">
-      <p className="pb-1.5 text-sm font-medium">Sources</p>
-      <ol className="flex flex-wrap gap-1.5">
-        {sources.map((source) => {
-          const label = (
-            <>
-              <span className="font-medium text-text">{source.n}</span>
-              <span className="truncate">{source.url ? source.site : source.title}</span>
-              {source.published && <span className="shrink-0">· {source.published}</span>}
-            </>
-          );
-          const chip =
-            "inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted";
-          return (
-            <li key={source.n} title={source.title}>
-              {source.url ? (
-                <a href={source.url} target="_blank" rel="noopener noreferrer nofollow" className={`${chip} hover:bg-hover`}>
-                  {label}
-                </a>
-              ) : (
-                <span className={chip}>{label}</span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+    <div className="pt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen(!open)}
+        className="-ml-1 inline-flex items-center gap-1 rounded-control px-1 py-0.5 text-sm text-muted hover:text-text"
+      >
+        {sources.length === 1 ? "1 source" : `${sources.length} sources`}
+        <ChevronDownIcon className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ol id={listId} className="mt-1.5 flex flex-wrap gap-1.5">
+          {sources.map((source) => {
+            const label = (
+              <>
+                <span className="font-medium text-text">{source.n}</span>
+                <span className="truncate">{source.url ? source.site : source.title}</span>
+                {source.published && <span className="shrink-0">· {source.published}</span>}
+              </>
+            );
+            const chip =
+              "inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted";
+            return (
+              <li key={source.n} title={source.title}>
+                {source.url ? (
+                  <a href={source.url} target="_blank" rel="noopener noreferrer nofollow" className={`${chip} hover:bg-hover`}>
+                    {label}
+                  </a>
+                ) : (
+                  <span className={chip}>{label}</span>
+                )}
+              </li>
+            );
+          })}
+  </ol>
+      )}
     </div>
   );
 }

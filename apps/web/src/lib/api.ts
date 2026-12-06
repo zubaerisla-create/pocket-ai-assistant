@@ -1,6 +1,8 @@
 import "server-only";
 
 import type {
+  AdminProvider,
+  AdminProviderList,
   AdminUser,
   AdminUserList,
   ApiKeyInfo,
@@ -102,4 +104,8 @@ export function getSite(): Promise<SiteSettings | null> {
 
 export async function getLearned(): Promise<LearnedAnswer[]> {
   return (await read<LearnedList>("/admin/learned"))?.items ?? [];
+}
+
+export async function getProviders(): Promise<AdminProvider[]> {
+  return (await read<AdminProviderList>("/admin/providers"))?.items ?? [];
 }

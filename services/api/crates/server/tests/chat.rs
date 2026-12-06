@@ -1087,3 +1087,139 @@ async fn the_assistant_learns_and_forgets_bad_answers(pool: PgPool) {
             .is_none()
     );
 }
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_admin_gives_companies_keys_and_picks_their_models(pool: PgPool) {
+    let site = Site::new(pool);
+    let admin = site.user("admin@x.com").await;
+    let other = site.user("b@x.com").await;
+    let names = |models: &Value| -> Vec<String> {
+        models["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|model| model["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (status, _) = site
+        .json(&other, "GET", "/admin/providers", Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Without a key, a company's models stay out of the chat.
+    let (status, list) = site
+        .json(&admin, "GET", "/admin/providers", Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let deepseek = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["code"] == "deepseek")
+        .unwrap()
+        .clone();
+    assert_eq!(deepseek["ready"], false);
+    assert_eq!(deepseek["takes_key"], true);
+    assert_eq!(deepseek["key_hint"], Value::Null);
+    let (_, models) = site.json(&other, "GET", "/models", Value::Null).await;
+    assert!(!names(&models).contains(&"DeepSeek Chat".to_owned()));
+
+    // A saved key (tried with the company on the admin page) brings them in.
+    sqlx::query(
+        "UPDATE ai_providers SET api_key = 'sk-test-deepseek-1234' WHERE code = 'deepseek'",
+    )
+    .execute(&site.pool)
+    .await
+    .unwrap();
+    let (_, list) = site
+        .json(&admin, "GET", "/admin/providers", Value::Null)
+        .await;
+    let text = list.to_string();
+    assert!(
+        !text.contains("sk-test-deepseek-1234"),
+        "the key is never sent"
+    );
+    assert!(text.contains("sk-…1234"));
+    let (_, models) = site.json(&other, "GET", "/models", Value::Null).await;
+    assert!(names(&models).contains(&"DeepSeek Chat".to_owned()));
+    assert!(names(&models).contains(&"DeepSeek Reasoner".to_owned()));
+
+    // Hidden models leave the chat; added ones join it.
+    let chat_id = deepseek["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["remote_id"] == "deepseek-chat")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, _) = site
+        .json(
+            &admin,
+            "PATCH",
+            &format!("/admin/models/{chat_id}"),
+            json!({"shown": false}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = site
+        .json(
+            &admin,
+            "POST",
+            "/admin/providers/deepseek/models",
+            json!({"remote_id": "deepseek-v9", "name": "DeepSeek V9"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = site
+        .json(
+            &admin,
+            "POST",
+            "/admin/providers/deepseek/models",
+            json!({"remote_id": "has space", "name": ""}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, models) = site.json(&other, "GET", "/models", Value::Null).await;
+    let shown = names(&models);
+    assert!(!shown.contains(&"DeepSeek Chat".to_owned()));
+    assert!(shown.contains(&"DeepSeek V9".to_owned()));
+
+    // Removing the key takes them all out again.
+    let (status, _) = site
+        .json(
+            &admin,
+            "PUT",
+            "/admin/providers/deepseek/key",
+            json!({"api_key": ""}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, models) = site.json(&other, "GET", "/models", Value::Null).await;
+    assert!(
+        !names(&models)
+            .iter()
+            .any(|name| name.starts_with("DeepSeek"))
+    );
+    let (status, _) = site
+        .json(
+            &admin,
+            "PUT",
+            "/admin/providers/local/key",
+            json!({"api_key": "x"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Cloudflare's key works only with the account it belongs to.
+    let (status, body) = site
+        .json(
+            &admin,
+            "PUT",
+            "/admin/providers/cloudflare/key",
+            json!({"api_key": "cf-token-123456789"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.to_string().contains("account_id"));
+}

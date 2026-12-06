@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowUpIcon, GlobeIcon, MicIcon, StopIcon, WaveIcon } from "@/components/ui/icons";
+import type { ModelInfo } from "@assistant/api-client";
+import { ArrowUpIcon, ChevronDownIcon, GlobeIcon, MicIcon, StopIcon, WaveIcon } from "@/components/ui/icons";
 import { useDictation } from "./voice";
 
 type Props = {
+  models: ModelInfo[];
+  modelId: string;
+  onModel: (id: string) => void;
   /** False when no AI model is available. */
   ready: boolean;
   /** A warning about the chosen model. */
@@ -17,14 +21,21 @@ type Props = {
   onLive: () => void;
 };
 
-const MAX_HEIGHT_PX = 200;
+const MAX_HEIGHT_PX = 280;
 const round =
   "inline-flex size-9 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-30";
 const chip =
   "inline-flex h-9 items-center gap-1.5 rounded-full border border-border px-3 text-sm text-muted hover:bg-hover";
 
+/** Models under their company's name, in the order the server gave them. */
+function byCompany(models: ModelInfo[]): [string, ModelInfo[]][] {
+  const groups = new Map<string, ModelInfo[]>();
+  for (const model of models) groups.set(model.provider, [...(groups.get(model.provider) ?? []), model]);
+  return [...groups];
+}
+
 export function Composer(props: Props) {
-  const { ready, notice, busy, useInternet, onInternet, onSend, onStop, onLive } = props;
+  const { models, modelId, onModel, ready, notice, busy, useInternet, onInternet, onSend, onStop, onLive } = props;
   const [text, setText] = useState("");
   const [language, setLanguage] = useState("en-US");
   const dictation = useDictation(language, (heard) => setText((old) => (old ? `${old} ${heard}` : heard)));
@@ -54,7 +65,7 @@ export function Composer(props: Props) {
   return (
     <div className="flex flex-col gap-2">
       <form
-        className="flex flex-col gap-1 rounded-[28px] border border-border bg-surface px-3 pt-3 pb-2 shadow-[0_2px_12px_rgba(0,0,0,0.06)]"
+        className="flex flex-col gap-2 rounded-[28px] border border-border bg-surface px-3 pt-4 pb-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.06)]"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -64,12 +75,12 @@ export function Composer(props: Props) {
           ref={box}
           aria-label="Message"
           placeholder="Ask anything"
-          rows={1}
+          rows={2}
           maxLength={16000}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
-          className="max-h-[200px] resize-none bg-transparent px-2 text-base outline-none placeholder:text-muted"
+          className="max-h-[280px] min-h-14 resize-none bg-transparent px-2 py-1 text-base leading-6 outline-none placeholder:text-muted"
         />
         <div className="flex items-center gap-1.5">
           <label className={`${chip} cursor-pointer has-[:checked]:border-accent has-[:checked]:text-accent`}>
@@ -81,6 +92,27 @@ export function Composer(props: Props) {
             />
             <GlobeIcon className="size-[18px]" />
             <span className="max-sm:sr-only">Internet</span>
+          </label>
+          <label className={`${chip} relative min-w-0 pr-8`}>
+            <span className="sr-only">AI model</span>
+            <select
+              value={modelId}
+              onChange={(event) => onModel(event.target.value)}
+              disabled={models.length === 0}
+              className="min-w-0 max-w-[160px] cursor-pointer appearance-none truncate bg-transparent outline-none sm:max-w-[220px]"
+            >
+              {models.length === 0 && <option value="">No AI is available</option>}
+              {byCompany(models).map(([company, list]) => (
+                <optgroup key={company} label={company}>
+                  {list.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <ChevronDownIcon className="pointer-events-none absolute right-2.5 size-4" />
           </label>
           <span className="flex-1" />
           <select

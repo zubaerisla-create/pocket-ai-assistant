@@ -71,6 +71,16 @@ impl Search {
             .await
     }
 
+    /// For a question about now: the best results and those from the last
+    /// month, taken in turn, so an old page cannot crowd out a new one.
+    pub async fn fresh(&self, question: &str) -> Vec<Hit> {
+        let (all, recent) = tokio::join!(
+            self.find(question, &[]),
+            self.find(question, &[("time_range", "month")])
+        );
+        merge(all, recent)
+    }
+
     async fn find(&self, question: &str, extra: &[(&str, &str)]) -> Vec<Hit> {
         match self.ask(question, extra).await {
             Ok(reply) => usable(&reply),
@@ -137,6 +147,29 @@ fn usable(reply: &Reply) -> Vec<Hit> {
         .collect()
 }
 
+fn merge(first: Vec<Hit>, second: Vec<Hit>) -> Vec<Hit> {
+    let mut merged: Vec<Hit> = Vec::new();
+    let mut first = first.into_iter();
+    let mut second = second.into_iter();
+    loop {
+        let (a, b) = (first.next(), second.next());
+        if a.is_none() && b.is_none() {
+            break;
+        }
+        for hit in [a, b].into_iter().flatten() {
+            let key = hit.url.trim_end_matches('/');
+            if !merged
+                .iter()
+                .any(|old| old.url.trim_end_matches('/') == key)
+            {
+                merged.push(hit);
+            }
+        }
+    }
+    merged.truncate(MAX_RESULTS);
+    merged
+}
+
 /// One line, without the marks that could close our own tag.
 fn clean(text: &str, max: usize) -> String {
     let plain = text.replace(['<', '>', '\0'], " ");
@@ -184,5 +217,33 @@ mod tests {
         );
         assert!(search.hits("other").await.is_empty());
         assert!(Search::new("http://127.0.0.1:1").hits("x").await.is_empty());
+    }
+
+    #[test]
+    fn fresh_results_take_turns_without_copies() {
+        let hit = |url: &str| Hit {
+            url: url.into(),
+            title: String::new(),
+            snippet: String::new(),
+            published: String::new(),
+        };
+        let merged = merge(
+            vec![hit("https://a.co/1"), hit("https://a.co/2")],
+            vec![
+                hit("https://a.co/1/"),
+                hit("https://b.co/new"),
+                hit("https://b.co/3"),
+            ],
+        );
+        let urls: Vec<&str> = merged.iter().map(|hit| hit.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://a.co/1",
+                "https://a.co/2",
+                "https://b.co/new",
+                "https://b.co/3"
+            ]
+        );
     }
 }

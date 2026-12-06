@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use ai::{ChatEvent, ChatRequest, ChatStream, Finish, ProviderError, Usage};
+use ai::{ChatEvent, ChatRequest, ChatStream, Finish, ProviderError, Role, Usage};
 use chrono::Utc;
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -18,7 +18,8 @@ use crate::modules::{
     knowledge::service::remember_request,
     learning::{Recall, about_person},
     research::{
-        Activity, Found, Report, Request, SourceRef, Step, StepState, evaluate, router::Intent,
+        Activity, Found, Report, Request, SourceRef, Step, StepState, evaluate,
+        router::{self, Intent, Language},
         text::shorten,
     },
 };
@@ -51,7 +52,9 @@ pub struct Times {
 impl Default for Times {
     fn default() -> Self {
         Self {
-            silence: Duration::from_secs(45),
+            // Gemini on a free key may think for most of a minute before its
+            // first word, and thinking sends no text.
+            silence: Duration::from_secs(90),
             total: Duration::from_secs(300),
             checkpoint: Duration::from_secs(1),
         }
@@ -71,6 +74,7 @@ pub enum Outcome {
 pub enum Failure {
     Busy,
     Refused,
+    Gone,
     Broken,
 }
 
@@ -79,6 +83,7 @@ impl From<ProviderError> for Failure {
         match error {
             ProviderError::RateLimited => Self::Busy,
             ProviderError::InvalidRequest => Self::Refused,
+            ProviderError::ModelNotFound => Self::Gone,
             _ => Self::Broken,
         }
     }
@@ -101,6 +106,7 @@ impl Outcome {
             Self::TimedOut => Some("timeout"),
             Self::Provider(Failure::Busy) => Some("provider_busy"),
             Self::Provider(Failure::Refused) => Some("provider_refused"),
+            Self::Provider(Failure::Gone) => Some("model_gone"),
             Self::Provider(Failure::Broken) => Some("provider_failed"),
         }
     }
@@ -119,7 +125,12 @@ impl Outcome {
             Self::Interrupted => "The server restarted. Please try again.",
             Self::TimedOut => "The AI took too long.",
             Self::Provider(Failure::Busy) => "The AI is busy. Please wait a little.",
-            Self::Provider(Failure::Refused) => "The AI could not accept this message.",
+            Self::Provider(Failure::Refused) => {
+                "The AI company refused this message. Try another model."
+            }
+            Self::Provider(Failure::Gone) => {
+                "Its company no longer offers this model, so it was removed. Pick another model."
+            }
             Self::Provider(Failure::Broken) => "The AI stopped working. Please try again.",
         };
         LiveEvent::Error {
@@ -211,9 +222,23 @@ pub async fn run(service: GenerationService, mut job: Job, live: Arc<Live>) {
                 _ => Step::new("write", StepState::Warning, "The answer stopped early", ""),
             });
             if matches!(outcome, Outcome::Finished(_)) && !found.sources.is_empty() {
-                let checked = check(&job.question, &answer.text, &found);
-                // Kept for everyone only when the answer mostly holds up.
-                if job.plan.use_web && checked.items.len() <= 1 {
+                let (checked, cited, unsupported) = check(&job, &answer.text, &found);
+                // A number no source has is likely made up: say so under the answer.
+                if !unsupported.is_empty() {
+                    let note = unsupported_note(&unsupported, job.plan.language);
+                    answer.text.push_str(&note);
+                    live.push(LiveEvent::Delta { text: note });
+                }
+                // Kept for everyone only when the answer mostly holds up, and not
+                // from a small local model, which misreads evidence more often.
+                // A follow-up means something only in its conversation.
+                if job.plan.use_web
+                    && !job.slow
+                    && cited > 0
+                    && unsupported.is_empty()
+                    && !follows_up(&job)
+                    && checked.items.len() <= 1
+                {
                     keep = Some(found.sources.clone());
                 }
                 tracker.step(checked);
@@ -373,7 +398,8 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> P
     // Questions about the world may have been answered before.
     if job.plan.use_web {
         match service.learning.recall(&job.question, job.plan).await {
-            Ok(Some(recall)) if recall.same => {
+            // Asking the same again means the last answer did not help: look again.
+            Ok(Some(recall)) if recall.same && !asked_before(job) && !follows_up(job) => {
                 tracker.step(Step::new(
                     "recall",
                     StepState::Done,
@@ -399,8 +425,22 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> P
             Err(error) => tracing::warn!(%error, "learned answers could not be read"),
         }
     }
+    // Only an internet search needs the topic spelled out; memory is matched as asked.
+    let searched = if job.plan.use_web {
+        router::search_question(&job.question, &earlier_turns(job))
+    } else {
+        job.question.clone()
+    };
+    if searched != job.question {
+        tracker.step(Step::new(
+            "context",
+            StepState::Done,
+            "Used the conversation so far",
+            shorten(&searched, 120),
+        ));
+    }
     let request = Request {
-        question: &job.question,
+        question: &searched,
         plan: job.plan,
         known,
         budget_bytes: job.evidence_bytes.saturating_sub(EVIDENCE_RULES_BYTES),
@@ -421,6 +461,14 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> P
         }
     };
     extra.push_str(&found.prompt);
+    // Without evidence a small model fills the gap from memory, such as a score
+    // for a match it never saw.
+    if job.plan.use_web
+        && found.sources.is_empty()
+        && (job.plan.needs_fresh || router::wants_numbers(&job.question))
+    {
+        extra.push_str(NOTHING_FOUND);
+    }
     Prepared {
         found,
         extra,
@@ -429,12 +477,54 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> P
 }
 
 /// The quality check of a finished answer.
-fn check(question: &str, answer: &str, found: &Found) -> Step {
+/// The earlier (question, answer) pairs of the conversation, newest first.
+fn earlier_turns(job: &Job) -> Vec<(&str, &str)> {
+    let messages = &job.request.messages;
+    let before = &messages[..messages.len().saturating_sub(1)];
+    let mut turns = Vec::new();
+    let mut answer: Option<&str> = None;
+    for message in before.iter().rev() {
+        match (message.role, answer) {
+            (Role::Assistant, _) => answer = Some(message.text.as_str()),
+            (Role::User, Some(text)) => {
+                turns.push((message.text.as_str(), text));
+                answer = None;
+            }
+            (Role::User, None) => {}
+        }
+    }
+    turns
+}
+
+/// True when the question leans on the turn before, as "and the 2nd one?" does.
+fn follows_up(job: &Job) -> bool {
+    router::search_question(&job.question, &earlier_turns(job)) != job.question
+}
+
+/// True when the person asked exactly this earlier in the conversation.
+fn asked_before(job: &Job) -> bool {
+    let wanted = job.question.trim().to_lowercase();
+    let messages = &job.request.messages;
+    messages[..messages.len().saturating_sub(1)]
+        .iter()
+        .any(|message| message.role == Role::User && message.text.trim().to_lowercase() == wanted)
+}
+
+/// The step to show, and how many sources the answer cites.
+fn check(job: &Job, answer: &str, found: &Found) -> (Step, usize, Vec<String>) {
+    // Numbers from earlier in the conversation are known too.
+    let mut known = found.evidence.clone();
+    for (question, earlier) in earlier_turns(job) {
+        known.push('\n');
+        known.push_str(question);
+        known.push('\n');
+        known.push_str(earlier);
+    }
     let review = evaluate::review(
-        question,
+        &job.question,
         answer,
         found.sources.len(),
-        &found.evidence,
+        &known,
         &found.disputed,
     );
     let cited = format!(
@@ -442,7 +532,7 @@ fn check(question: &str, answer: &str, found: &Found) -> Step {
         review.cited.min(found.sources.len()),
         found.sources.len()
     );
-    if review.notes.is_empty() {
+    let step = if review.notes.is_empty() {
         Step::new(
             "check",
             StepState::Done,
@@ -460,6 +550,28 @@ fn check(question: &str, answer: &str, found: &Found) -> Step {
             cited,
         )
         .with_items(review.notes)
+    };
+    (step, review.cited, review.unsupported)
+}
+
+const NOTHING_FOUND: &str = "\n\nThe internet search found nothing for the newest \
+question just now. Do not give scores, results, dates, prices or names from memory: \
+they may be wrong or old. Say in one short sentence that you could not find it right \
+now and suggest asking again in a moment.";
+
+/// Said under an answer whose numbers no source has, in the person's language.
+fn unsupported_note(numbers: &[String], language: Language) -> String {
+    let list = numbers.join(", ");
+    match language {
+        Language::Bangla => {
+            format!("\n\n> ⚠️ উৎসগুলোতে {list} খুঁজে পাইনি, তাই এটি ভুল হতে পারে। একটু যাচাই করে নিন।")
+        }
+        Language::Banglish => format!(
+            "\n\n> ⚠️ Source gulote {list} khuje paini, tai eta vul hote pare. Ektu check kore nin."
+        ),
+        Language::English => format!(
+            "\n\n> ⚠️ I could not find {list} in the sources, so it may be wrong. Please check."
+        ),
     }
 }
 
@@ -482,6 +594,18 @@ async fn produce(
         };
         tracing::warn!(%error, generation_id = %job.generation_id, "provider error");
         // Once text was shown, starting again would confuse people.
+        // The company retired the model: hide it, so nobody picks it again.
+        if error == ProviderError::ModelNotFound {
+            let hidden = sqlx::query!(
+                "UPDATE ai_models SET enabled = false WHERE id = $1",
+                job.model_id
+            )
+            .execute(&service.pool)
+            .await;
+            if let Err(error) = hidden {
+                tracing::warn!(%error, "a retired model could not be hidden");
+            }
+        }
         if retried || !error.is_retryable() || !answer.text.is_empty() {
             return Outcome::Provider(error.into());
         }
@@ -558,8 +682,12 @@ async fn connect(
     let result = tokio::time::timeout(service.times.silence, job.chat.stream(request))
         .await
         .unwrap_or(Err(ProviderError::Protocol));
-    if let Err(ProviderError::RateLimited | ProviderError::InvalidRequest | ProviderError::Auth) =
-        &result
+    if let Err(
+        ProviderError::RateLimited
+        | ProviderError::InvalidRequest
+        | ProviderError::Auth
+        | ProviderError::ModelNotFound,
+    ) = &result
     {
         answer.may_cost = false;
     }

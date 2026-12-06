@@ -93,6 +93,88 @@ pub fn ascii_digits(text: &str) -> String {
         .collect()
 }
 
+/// Days ahead that count as "soon" for a schedule.
+const SOON_DAYS: i64 = 30;
+/// Days back that count as "recent" for a result.
+const RECENT_DAYS: i64 = 14;
+const MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
+const FULL_MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+/// True when the text names a day from `today` to a month later, such as
+/// "Dec 07 2026", "7th December" or "2026-12-07".
+#[must_use]
+pub fn mentions_soon(text: &str, today: chrono::NaiveDate) -> bool {
+    mentions_days(text, today, 0..=SOON_DAYS)
+}
+
+/// True when the text names a day from two weeks ago to today, as a result does.
+#[must_use]
+pub fn mentions_recent(text: &str, today: chrono::NaiveDate) -> bool {
+    mentions_days(text, today, -RECENT_DAYS..=0)
+}
+
+/// True when the text names a day whose distance from `today`, in days, is in `days`.
+fn mentions_days(
+    text: &str,
+    today: chrono::NaiveDate,
+    days: std::ops::RangeInclusive<i64>,
+) -> bool {
+    use chrono::{Datelike, NaiveDate};
+    let soon = |date: NaiveDate| days.contains(&(date - today).num_days());
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|word| !word.is_empty())
+        .collect();
+    let month = |word: &str| {
+        let word = word.trim_matches('-');
+        MONTHS
+            .iter()
+            .position(|short| word == *short)
+            .or_else(|| FULL_MONTHS.iter().position(|full| word == *full))
+            .or_else(|| (word == "sept").then_some(8))
+    };
+    let day = |word: &str| {
+        let digits = word
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .trim_matches('-');
+        digits.parse::<u32>().ok().filter(|d| (1..=31).contains(d))
+    };
+    for pair in words.windows(2) {
+        let found = match (month(pair[0]), day(pair[1]), day(pair[0]), month(pair[1])) {
+            (Some(m), Some(d), _, _) | (_, _, Some(d), Some(m)) => Some((m, d)),
+            _ => None,
+        };
+        if let Some((m, d)) = found {
+            let m = u32::try_from(m + 1).unwrap_or(1);
+            // Without a year, "Jan 3" seen in December may be next year's.
+            if (today.year() - 1..=today.year() + 1)
+                .any(|year| NaiveDate::from_ymd_opt(year, m, d).is_some_and(soon))
+            {
+                return true;
+            }
+        }
+    }
+    words
+        .iter()
+        .any(|word| word.len() == 10 && NaiveDate::parse_from_str(word, "%Y-%m-%d").is_ok_and(soon))
+}
+
 /// Lowercase words without common filler words.
 #[must_use]
 pub fn words(text: &str) -> Vec<String> {
@@ -102,8 +184,28 @@ pub fn words(text: &str) -> Vec<String> {
         // Bangla marks such as "।" are inside the Bangla block but end a sentence.
         .flat_map(|word| word.split(['\u{964}', '\u{965}']))
         .filter(|word| !word.is_empty() && !STOP_WORDS.contains(word))
-        .map(str::to_owned)
+        .map(singular)
         .collect()
+}
+
+/// "scores" as "score", "matches" as "match", "centuries" as "century", so a
+/// question and a page match whichever form each uses. English only.
+fn singular(word: &str) -> String {
+    if word.len() <= 3 || !word.bytes().all(|b| b.is_ascii_lowercase()) {
+        return word.to_owned();
+    }
+    if let Some(stem) = word.strip_suffix("ies") {
+        return format!("{stem}y");
+    }
+    for ending in ["ches", "shes", "sses", "xes", "zes"] {
+        if word.ends_with(ending) {
+            return word[..word.len() - 2].to_owned();
+        }
+    }
+    if word.ends_with('s') && !["ss", "us", "is"].iter().any(|end| word.ends_with(end)) {
+        return word[..word.len() - 1].to_owned();
+    }
+    word.to_owned()
 }
 
 /// Splits text into pieces of about `CHUNK_CHARS` letters, at paragraph or sentence ends.
@@ -269,6 +371,43 @@ mod tests {
         );
         assert!(pieces[0].starts_with("Menu"));
         assert!(chunks("Home\nAbout").is_empty());
+    }
+
+    #[test]
+    fn days_in_the_coming_weeks_are_found() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        for text in [
+            "Next up, the 3rd ODI on Dec 07 2026, Mon - 05:00 PM",
+            "Sun, 13 Dec · 1st T20I",
+            "starts on 2nd January",
+            "kick-off 2026-12-20",
+        ] {
+            assert!(mentions_soon(text, today), "{text}");
+        }
+        for text in [
+            "Sun, 19 Jul '26 · 3rd T20I",
+            "played on Dec 1",
+            "May I have 5 apples",
+            "2026-11-30",
+        ] {
+            assert!(!mentions_soon(text, today), "{text}");
+        }
+        assert!(mentions_recent("SA won by 123 runs on Dec 4", today));
+        assert!(mentions_recent("played 28 November", today));
+        assert!(!mentions_recent("Dec 7 · 3rd ODI", today));
+    }
+
+    #[test]
+    fn plurals_match_their_singular() {
+        assert_eq!(
+            words("Highest scores, matches and centuries"),
+            ["highest", "score", "match", "century"]
+        );
+        assert_eq!(
+            words("class status bus news"),
+            ["class", "status", "bus", "new"]
+        );
+        assert_eq!(words("ডলারের দাম"), ["ডলারের", "দাম"]);
     }
 
     #[test]

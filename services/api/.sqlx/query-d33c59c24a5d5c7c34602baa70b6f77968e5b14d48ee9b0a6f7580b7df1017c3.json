@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ai_models SET enabled = false\n                 WHERE provider_code = $1 AND enabled AND NOT (remote_id = ANY($2))\n                 RETURNING name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_models",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d33c59c24a5d5c7c34602baa70b6f77968e5b14d48ee9b0a6f7580b7df1017c3"
+}

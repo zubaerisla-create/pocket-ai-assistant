@@ -105,9 +105,17 @@ describe("composer", () => {
   const onSend = vi.fn();
   const onStop = vi.fn();
   const onInternet = vi.fn();
+  const onModel = vi.fn();
+  const models = [
+    { id: "local", name: "Local AI", provider: "Ours", notice: null },
+    { id: "fast", name: "Gemini 3.5 Flash-Lite", provider: "Google", notice: "Test only." },
+  ];
   const show = (busy = false) =>
     render(
       <Composer
+        models={models}
+        modelId="local"
+        onModel={onModel}
         ready
         notice="Test only."
         busy={busy}
@@ -119,6 +127,12 @@ describe("composer", () => {
       />,
     );
   beforeEach(() => vi.clearAllMocks());
+
+  it("switches the model next to the Internet button", async () => {
+    show();
+    await userEvent.selectOptions(screen.getByLabelText("AI model"), "fast");
+    expect(onModel).toHaveBeenCalledWith("fast");
+  });
 
   it("sends on Enter and adds a line on Shift+Enter", async () => {
     show();

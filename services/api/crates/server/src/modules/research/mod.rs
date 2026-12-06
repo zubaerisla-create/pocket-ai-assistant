@@ -23,8 +23,14 @@ use crate::modules::search::{
 };
 
 const PAGES_TO_READ: usize = 4;
-/// Slow sites hold up the answer; their search summary is used instead.
-const PAGE_TIME: Duration = Duration::from_secs(4);
+/// Questions about now are read more widely: schedules and scores differ by site.
+const FRESH_PAGES_TO_READ: usize = 6;
+/// Sites that always refuse our reader. Their search summary is used instead,
+/// and the time goes to another page.
+const REFUSE_READERS: &[&str] = &["cricinfo.com", "espncricinfo.com", "sports.ndtv.com"];
+/// Slow sites hold up the answer; their search summary is used instead. Big
+/// pages such as Wikipedia's lists need about this long.
+const PAGE_TIME: Duration = Duration::from_secs(6);
 /// Stories given to the AI for a news question, newest first.
 const NEWS_STORIES: usize = 10;
 /// Stories added to other questions about now, such as prices, ranked like pages.
@@ -40,6 +46,11 @@ const EMBED_TIME: Duration = Duration::from_secs(5);
 const EMBED_MOST: usize = 10;
 const EMBED_CHARS: usize = 400;
 const LOCAL_TRUST: f32 = 0.9;
+/// How much a piece that names a day in the coming weeks moves up.
+const SOON_BOOST: f32 = 1.4;
+/// How much a piece with several numbers moves up, for a question asking for one.
+const NUMBERS_BOOST: f32 = 1.3;
+const MIN_NUMBERS: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -244,9 +255,55 @@ impl Research {
                     report,
                     &mut origins,
                     &mut passages,
+                    None,
                 ),
             );
             add_stories(stories, plan, today, &mut origins, &mut passages);
+            // Nothing dated in the days asked about: look once more, another way,
+            // as a person would ("Bangladesh match schedule").
+            if let Some(again) = router::second_search(question, plan) {
+                let back = router::looks_back(question);
+                let dated = passages.iter().any(|passage| {
+                    !origins[passage.origin].yours
+                        && !origins[passage.origin].story
+                        && if back {
+                            text::mentions_recent(&passage.text, today)
+                        } else {
+                            text::mentions_soon(&passage.text, today)
+                        }
+                });
+                if !dated {
+                    self.web(
+                        search,
+                        question,
+                        plan,
+                        false,
+                        today,
+                        report,
+                        &mut origins,
+                        &mut passages,
+                        Some(&again),
+                    )
+                    .await;
+                }
+            } else if let Some(again) = router::numbers_search(question, plan)
+                && !holds_numbers(question, &origins, &passages)
+            {
+                // "Highest scores of ipl" with no page holding a score: look for
+                // the records list.
+                self.web(
+                    search,
+                    question,
+                    plan,
+                    false,
+                    today,
+                    report,
+                    &mut origins,
+                    &mut passages,
+                    Some(&again),
+                )
+                .await;
+            }
         }
         if passages.is_empty() {
             return Found::default();
@@ -264,7 +321,7 @@ impl Research {
             None
         } else {
             if self.embedder.is_some() && passages.len() > EMBED_MOST {
-                shortlist(question, &origins, &mut passages);
+                shortlist(question, plan, today, &origins, &mut passages);
             }
             self.vectors(question, &mut passages).await
         };
@@ -273,7 +330,9 @@ impl Research {
         let vector_pair = vectors
             .as_ref()
             .map(|(question, all)| (question.as_slice(), all.as_slice()));
-        let ranked = rank::rank(question, &texts, vector_pair, &trust);
+        let searched = router::expand(question);
+        let mut ranked = rank::rank(&searched, &texts, vector_pair, &trust);
+        boost(&mut ranked, &texts, question, plan, today);
         let chosen = if news {
             choose_news(&ranked, &origins, &passages, budget_bytes)
         } else {
@@ -315,26 +374,69 @@ impl Research {
         report: &dyn Report,
         origins: &mut Vec<Origin>,
         passages: &mut Vec<Passage>,
+        again: Option<&str>,
     ) {
+        // A second search shows its own steps, after the first.
+        let id = |name: &str| format!("{name}{}", if again.is_some() { "-again" } else { "" });
         report.step(Step::new(
-            "search",
+            &id("search"),
             StepState::Running,
             "Searching the internet",
             text::shorten(question, 120),
         ));
+        // For a question about now, the words that name the topic search best:
+        // "bd er porer khela kobe?" becomes "Bangladesh next match".
+        let topic = router::topic(question);
+        let query = if let Some(again) = again {
+            again.to_owned()
+        } else if !plan.needs_fresh && topic.split_whitespace().count() >= 2 {
+            // "do you have any idea about the highest scores of ipl" searches as
+            // "highest scores Indian Premier League".
+            topic.clone()
+        } else if plan.needs_fresh && topic.split_whitespace().count() >= 2 {
+            // "previous match Bangladesh cricket" finds schedules; asking for the
+            // result finds the scorecards.
+            let has_result = topic
+                .to_lowercase()
+                .split_whitespace()
+                .any(|word| word.starts_with("result"));
+            if router::looks_back(question) && !has_result {
+                format!("{topic} result")
+            } else {
+                topic.clone()
+            }
+        } else {
+            router::expand(question)
+        };
         // A general search finds news sites' front pages, which name no story.
-        let hits = if news {
-            let topic = router::topic(question);
+        let hits = if let Some(again) = again {
+            // Pages already read are not read twice.
+            let mut hits = search.hits(again).await;
+            hits.retain(|hit| {
+                !origins
+                    .iter()
+                    .any(|o| o.url.as_deref() == Some(hit.url.as_str()))
+            });
+            hits
+        } else if news {
             let found = search
                 .news(if topic.is_empty() { question } else { &topic })
                 .await;
             if found.is_empty() {
-                search.hits(question).await
+                search.hits(&query).await
             } else {
                 found
             }
+        } else if plan.needs_fresh {
+            search.fresh(&query).await
         } else {
-            search.hits(question).await
+            search.hits(&query).await
+        };
+        // A shortened query can find nothing where the words as typed find pages.
+        let hits = if hits.is_empty() && again.is_none() && query != question {
+            search.hits(&router::expand(question)).await
+        } else {
+            hits
         };
         let listed = hits
             .iter()
@@ -342,7 +444,7 @@ impl Research {
             .collect();
         if hits.is_empty() {
             report.step(Step::new(
-                "search",
+                &id("search"),
                 StepState::Warning,
                 "The internet search found nothing",
                 text::shorten(question, 120),
@@ -351,22 +453,28 @@ impl Research {
         }
         report.step(
             Step::new(
-                "search",
+                &id("search"),
                 StepState::Done,
                 format!("Found {} results", hits.len()),
-                text::shorten(question, 120),
+                text::shorten(&query, 120),
             )
             .with_items(listed),
         );
 
         // For news the stories and their summaries are enough, and much faster.
+        let most = match (news, plan.needs_fresh) {
+            (true, _) => 0,
+            (false, true) => FRESH_PAGES_TO_READ,
+            (false, false) => PAGES_TO_READ,
+        };
         let to_read: Vec<&Hit> = hits
             .iter()
-            .take(if news { 0 } else { PAGES_TO_READ })
+            .filter(|hit| !REFUSE_READERS.contains(&site(&hit.url).as_str()))
+            .take(most)
             .collect();
         report.step(
             Step::new(
-                "read",
+                &id("read"),
                 StepState::Running,
                 format!("Reading {} pages", to_read.len()),
                 "",
@@ -383,9 +491,14 @@ impl Research {
         let mut read_items = Vec::new();
         let before = passages.len();
         let mut dated = 0;
-        for (index, hit) in hits.iter().enumerate() {
-            let page = pages.get(index).and_then(|page| page.as_ref().ok());
-            if let Some(Err(reason)) = pages.get(index) {
+        for hit in &hits {
+            // Pages are in the order read, which skips some results.
+            let read = to_read
+                .iter()
+                .position(|wanted| std::ptr::eq(*wanted, hit))
+                .and_then(|at| pages.get(at));
+            let page = read.and_then(|page| page.as_ref().ok());
+            if let Some(Err(reason)) = read {
                 read_items.push(format!("✗ {} ({reason})", site(&hit.url)));
             }
             let (title, url, body, published) = match page {
@@ -451,7 +564,7 @@ impl Research {
         }
         if to_read.is_empty() {
             report.step(Step::new(
-                "read",
+                &id("read"),
                 StepState::Skipped,
                 "Used the search summaries",
                 "News articles are summarized by the search",
@@ -459,7 +572,7 @@ impl Research {
         } else {
             report.step(
                 Step::new(
-                    "read",
+                    &id("read"),
                     if read_ok == 0 {
                         StepState::Warning
                     } else {
@@ -488,7 +601,7 @@ impl Research {
             at < before || keep.contains(&(at - before))
         });
         report.step(Step::new(
-            "process",
+            &id("process"),
             StepState::Done,
             "Cleaned and split the pages",
             format!(
@@ -507,7 +620,11 @@ impl Research {
         news: bool,
         report: &dyn Report,
     ) -> Vec<Headline> {
-        let Some(google) = self.google.as_ref().filter(|_| plan.needs_fresh) else {
+        // "When is the next match?": a headline's date is when it was written, not
+        // when the match is, and a small model mixes them up. Schedules answer it.
+        let ahead =
+            router::second_search(question, plan).is_some() && !router::looks_back(question);
+        let Some(google) = self.google.as_ref().filter(|_| plan.needs_fresh && !ahead) else {
             return Vec::new();
         };
         let mut topic = router::topic(question);
@@ -704,10 +821,20 @@ fn add_known(known: Vec<Known>, origins: &mut Vec<Origin>, passages: &mut Vec<Pa
 
 /// Keeps the pieces that match the question's words best, and all of the
 /// person's own, which were embedded when saved.
-fn shortlist(question: &str, origins: &[Origin], passages: &mut Vec<Passage>) {
+fn shortlist(
+    question: &str,
+    plan: Plan,
+    today: NaiveDate,
+    origins: &[Origin],
+    passages: &mut Vec<Passage>,
+) {
     let texts: Vec<&str> = passages.iter().map(|p| p.text.as_str()).collect();
     let trust: Vec<f32> = passages.iter().map(|p| origins[p.origin].trust).collect();
-    let mut keep: Vec<usize> = rank::rank(question, &texts, None, &trust)
+    let mut ranked = rank::rank(&router::expand(question), &texts, None, &trust);
+    // The same preferences as the final choice, or the piece with the record
+    // could be dropped here before meaning is ever compared.
+    boost(&mut ranked, &texts, question, plan, today);
+    let mut keep: Vec<usize> = ranked
         .into_iter()
         .take(EMBED_MOST)
         .map(|scored| scored.index)
@@ -721,6 +848,63 @@ fn shortlist(question: &str, origins: &[Origin], passages: &mut Vec<Passage>) {
         at += 1;
         kept
     });
+}
+
+/// True when some page piece has the words asking for a number ("highest",
+/// "score") and several numbers that are not years.
+fn holds_numbers(question: &str, origins: &[Origin], passages: &[Passage]) -> bool {
+    let asked = router::number_words(question);
+    passages.iter().any(|passage| {
+        let origin = &origins[passage.origin];
+        if origin.yours || origin.story {
+            return false;
+        }
+        let have: std::collections::HashSet<String> =
+            text::words(&passage.text).into_iter().collect();
+        let numbers = passage
+            .text
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|run| !run.is_empty() && !(run.len() == 4 && run.starts_with("20")))
+            .count();
+        numbers >= MIN_NUMBERS && asked.iter().all(|word| have.contains(word))
+    })
+}
+
+/// Moves up the pieces a question needs: numbers for "what is the highest
+/// score?", days in the coming weeks for "when is the next match?", days in the
+/// last two for "what was the last match?".
+fn boost(
+    ranked: &mut [rank::Scored],
+    texts: &[&str],
+    question: &str,
+    plan: Plan,
+    today: NaiveDate,
+) {
+    let numbers = router::wants_numbers(question);
+    let back = router::looks_back(question);
+    for scored in ranked.iter_mut() {
+        let piece = texts[scored.index];
+        if numbers
+            && piece
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|run| !run.is_empty())
+                .count()
+                >= MIN_NUMBERS
+        {
+            scored.score *= NUMBERS_BOOST;
+        }
+        if plan.needs_fresh {
+            let dated = if back {
+                text::mentions_recent(piece, today)
+            } else {
+                text::mentions_soon(piece, today)
+            };
+            if dated {
+                scored.score *= SOON_BOOST;
+            }
+        }
+    }
+    ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
 }
 
 /// The best passages that fit, at most a few from each source.
@@ -874,13 +1058,32 @@ fn build(
     if !checked.conflicts.is_empty() {
         let _ = write!(
             checks,
-            "\nSources disagree on: {}. Say that they disagree and which source says what.",
+            "\nSources disagree on: {}. Only when this is the very fact asked for, say so in \
+             one short sentence; otherwise leave it out.",
             checked.conflicts.join("; ")
         );
     }
-    if checked.stale {
+    // A schedule page has no date of its own, but the days it names are new.
+    let names_days = chosen.iter().any(|&index| {
+        text::mentions_soon(&passages[index].text, today)
+            || text::mentions_recent(&passages[index].text, today)
+    });
+    if checked.stale && !names_days {
         checks
             .push_str("\nNo source is from the last week. Say the information may be out of date.");
+    }
+    if plan.needs_fresh {
+        let _ = write!(
+            checks,
+            "\nToday is {}. Anything dated before today has already happened. For a question \
+             about what comes next, such as the next match, give the first one on or after \
+             today, with its date, time and place when the evidence says them, and name the \
+             series. If the evidence lists nothing after today, say so instead of giving a past \
+             one. For a question about the last or previous one, give the \
+             most recent one before today and its result. Answer only what was asked, in a \
+             few sentences.",
+            today.format("%A, %-d %B %Y")
+        );
     }
     if router::wants_news(question) && origins.iter().any(|origin| origin.story) {
         checks.push_str(

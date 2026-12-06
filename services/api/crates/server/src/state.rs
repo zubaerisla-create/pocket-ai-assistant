@@ -27,8 +27,6 @@ use crate::{
 
 /// The same number as in the database.
 const LOCAL_CONTEXT_TOKENS: u32 = 8192;
-const FREE_TIER_NOTICE: &str =
-    "Test only. Google may read and use what you write. Do not share anything personal.";
 
 #[derive(Clone)]
 pub struct AppState {
@@ -130,7 +128,8 @@ fn providers(ai: &AiConfig) -> Result<HashMap<String, Provider>, ApiError> {
                 chat: Arc::new(Gemini::new(key).map_err(ApiError::internal)?),
                 free: !ai.gemini_paid,
                 slow: false,
-                notice: (!ai.gemini_paid).then(|| FREE_TIER_NOTICE.to_owned()),
+                notice: (!ai.gemini_paid)
+                    .then(|| crate::modules::catalog::FREE_GEMINI_NOTICE.to_owned()),
             };
             providers.insert("gemini".to_owned(), provider);
         }
