@@ -141,3 +141,26 @@ it("uses the device's voice when the AI voice is not available", async () => {
 it("cuts long text into parts at sentences", () => {
   expect(parts("One two. Three four five", 12)).toEqual(["One two.", "Three four", "five"]);
 });
+
+it("ends the turn soon after the last word, without waiting for the browser", () => {
+  vi.useFakeTimers();
+  const stop = vi.fn(() => mic.onend());
+  Object.assign(mic, { stop });
+  mic.onresult({ results: [[{ transcript: "what is" }]] });
+  vi.advanceTimersByTime(600);
+  mic.onresult({ results: [[{ transcript: "what is the time" }]] });
+  vi.advanceTimersByTime(600);
+  expect(stop).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(500);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(onHeard).toHaveBeenCalledWith("what is the time");
+  vi.useRealTimers();
+});
+
+it("keeps the first spoken piece short, so the voice starts sooner", async () => {
+  hear("tell me");
+  const long = `${"Word ".repeat(40).trim()}. ${"More ".repeat(40).trim()}.`;
+  answer(long, true);
+  await settle();
+  expect(api.post.mock.calls[0]?.[1].text.length).toBeLessThanOrEqual(120);
+});

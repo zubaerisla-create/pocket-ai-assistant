@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     live::{Live, LiveEvent},
-    service::{GenerationService, Job},
+    service::{GenerationService, Job, refit},
 };
 use crate::modules::{
     knowledge::service::remember_request,
@@ -215,7 +215,7 @@ pub async fn run(service: GenerationService, mut job: Job, live: Arc<Live>) {
                 "Writing the answer",
                 "",
             ));
-            let outcome = produce(&service, &job, &live, &mut answer).await;
+            let outcome = produce(&service, &mut job, &live, &tracker, &mut answer).await;
             tracker.step(match outcome {
                 Outcome::Finished(_) => Step::new("write", StepState::Done, "Wrote the answer", ""),
                 Outcome::Cancelled => Step::new("write", StepState::Skipped, "Stopped", ""),
@@ -577,12 +577,16 @@ fn unsupported_note(numbers: &[String], language: Language) -> String {
 
 async fn produce(
     service: &GenerationService,
-    job: &Job,
+    job: &mut Job,
     live: &Live,
+    tracker: &Tracker,
     answer: &mut Answer,
 ) -> Outcome {
     let deadline = Instant::now() + service.times.total;
     let mut retried = false;
+    // The model answering now; `job.model_id` keeps the one the person chose.
+    let mut current = job.model_id;
+    let mut tried = vec![current];
     loop {
         let error = tokio::select! {
             () = live.cancel.cancelled() => return stopped(live),
@@ -593,12 +597,11 @@ async fn produce(
             },
         };
         tracing::warn!(%error, generation_id = %job.generation_id, "provider error");
-        // Once text was shown, starting again would confuse people.
         // The company retired the model: hide it, so nobody picks it again.
         if error == ProviderError::ModelNotFound {
             let hidden = sqlx::query!(
                 "UPDATE ai_models SET enabled = false WHERE id = $1",
-                job.model_id
+                current
             )
             .execute(&service.pool)
             .await;
@@ -606,13 +609,53 @@ async fn produce(
                 tracing::warn!(%error, "a retired model could not be hidden");
             }
         }
-        if retried || !error.is_retryable() || !answer.text.is_empty() {
+        // Once text was shown, starting again would confuse people.
+        if !answer.text.is_empty() {
             return Outcome::Provider(error.into());
         }
-        retried = true;
-        tokio::select! {
-            () = live.cancel.cancelled() => return stopped(live),
-            () = sleep(RETRY_WAIT) => {}
+        // A short hiccup: the same model once more. Out of tokens or broken:
+        // the next model at once.
+        if error == ProviderError::Unavailable && !retried {
+            retried = true;
+            tokio::select! {
+                () = live.cancel.cancelled() => return stopped(live),
+                () = sleep(RETRY_WAIT) => {}
+            }
+            continue;
+        }
+        let Some((route, name)) = service
+            .catalog
+            .fallback(job.user_id, &tried, Utc::now())
+            .await
+        else {
+            return Outcome::Provider(error.into());
+        };
+        tracker.step(Step::new(
+            &format!("switch-{}", tried.len()),
+            StepState::Done,
+            format!("Switched to {name}"),
+            match error {
+                ProviderError::RateLimited => "The last model ran out of tokens for now",
+                _ => "The last model could not answer",
+            },
+        ));
+        current = route.model_id;
+        tried.push(current);
+        retried = false;
+        refit(&mut job.request, &route);
+        job.chat = route.chat;
+        job.slow = route.slow;
+        job.price = route.price;
+        // Its private data is saved with the answer: mark whose it is.
+        let marked = sqlx::query!(
+            "UPDATE messages SET model_id = $1 WHERE id = $2",
+            current,
+            job.assistant_message_id
+        )
+        .execute(&service.pool)
+        .await;
+        if let Err(error) = marked {
+            tracing::warn!(%error, "the answering model could not be saved");
         }
     }
 }

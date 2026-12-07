@@ -2,6 +2,7 @@
 //! database. Dropping a stream cancels the provider call.
 
 pub mod anthropic;
+pub mod azure;
 pub mod fake;
 pub mod gemini;
 pub mod local;
@@ -100,6 +101,24 @@ pub trait EmbeddingProvider: Send + Sync {
 pub trait SpeechProvider: Send + Sync {
     /// Returns a WAV file in base64.
     async fn speak(&self, text: &str) -> Result<String, ProviderError>;
+}
+
+/// Voices in order: when one fails (its free characters are used up, or it is
+/// down), the next speaks.
+pub struct SpeechChain(pub Vec<std::sync::Arc<dyn SpeechProvider>>);
+
+#[async_trait]
+impl SpeechProvider for SpeechChain {
+    async fn speak(&self, text: &str) -> Result<String, ProviderError> {
+        let mut last = ProviderError::Unavailable;
+        for voice in &self.0 {
+            match voice.speak(text).await {
+                Ok(audio) => return Ok(audio),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
 }
 
 #[async_trait]

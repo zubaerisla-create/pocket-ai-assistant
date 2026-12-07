@@ -23,7 +23,8 @@ import { useLive } from "./use-live";
 
 const EXAMPLES = ["Plan my week", "Explain an idea simply", "Help me write an email"];
 const NEAR_BOTTOM_PX = 80;
-const MODEL_KEY = "pocket.model";
+// v2: Groq became the default, so older picks of the slow local model are dropped.
+const MODEL_KEY = "pocket.model.v2";
 
 function readSavedModel() {
   return window.localStorage.getItem(MODEL_KEY);
@@ -54,12 +55,13 @@ export function ChatView({ conversationId, initial, models }: Props) {
     if (follow) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [chat.messages, follow]);
 
-  function send(text: string) {
+  function send(text: string, spoken = false) {
     setFollow(true);
-    void chat.submit(text, modelId, useInternet);
+    void chat.submit(text, modelId, useInternet, spoken);
   }
 
-  const live = useLive(chat.messages.at(-1), chat.busy, send, chat.stop);
+  // Spoken questions get short, plain answers, so the voice starts sooner.
+  const live = useLive(chat.messages.at(-1), chat.busy, (text) => send(text, true), chat.stop);
 
   const composer = (
     <>

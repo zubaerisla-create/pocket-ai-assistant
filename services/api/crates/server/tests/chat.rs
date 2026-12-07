@@ -280,6 +280,43 @@ async fn provider_failures_are_shown_and_text_is_kept(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_model_out_of_tokens_hands_the_answer_to_the_next(pool: PgPool) {
+    let site = Site::new(pool.clone());
+    let user = site.user("a@x.com").await;
+    let chat = site.chat(&user).await;
+    // Nothing else to try: the person is told.
+    let events = read(site.send(&user, &chat, "[busy] hi", "key-busy-1").await).await;
+    assert!(events.contains("provider_busy"), "{events}");
+
+    sqlx::query(
+        "WITH m AS (INSERT INTO ai_models
+                        (provider_code, remote_id, name, sort_order, context_tokens, max_output_tokens)
+                    VALUES ('fake', 'fake-2', 'Second', 10, 8192, 1024) RETURNING id),
+              p AS (INSERT INTO model_prices SELECT id, '2026-01-01', 0, 0, 0 FROM m)
+         INSERT INTO plan_models SELECT 'free', id FROM m",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let events = read(
+        site.send(&user, &chat, "[busy] hi again", "key-busy-2")
+            .await,
+    )
+    .await;
+    assert_eq!(*names(&events).last().unwrap(), "completed", "{events}");
+    assert!(events.contains("Switched to Second"));
+    assert!(text_of(&events).contains("test answer"));
+    let model: String = sqlx::query_scalar(
+        "SELECT a.remote_id FROM messages m JOIN ai_models a ON a.id = m.model_id
+         WHERE m.role = 'assistant' ORDER BY m.created_at DESC LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(model, "fake-2");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
 async fn sending_twice_starts_one_answer_and_a_second_must_wait(pool: PgPool) {
     let site = Site::new(pool);
     let user = site.user("a@x.com").await;

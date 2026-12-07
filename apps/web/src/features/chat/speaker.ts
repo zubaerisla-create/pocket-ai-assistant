@@ -2,6 +2,8 @@ import { ApiFailure, post } from "@/lib/browser-api";
 import { speakable, speakInBrowser } from "./voice";
 
 const MAX_CHARS = 300;
+/** The first piece of an answer: short, so its sound comes back quickly. */
+const FIRST_CHARS = 120;
 
 /** Splits text at spaces into parts that the server accepts. */
 export function parts(text: string, max = MAX_CHARS): string[] {
@@ -77,7 +79,8 @@ export class Speaker {
   // answer needs few requests.
   private async fetchNext() {
     if (this.fetching || !this.waiting) return;
-    const [text = "", ...rest] = parts(this.waiting);
+    const starting = !this.playing && this.ready.length === 0;
+    const [text = "", ...rest] = parts(this.waiting, starting ? FIRST_CHARS : MAX_CHARS);
     this.waiting = rest.join(" ");
     this.fetching = true;
     const round = this.round;

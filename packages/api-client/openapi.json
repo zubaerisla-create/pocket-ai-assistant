@@ -3141,6 +3141,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "spoken": {
+            "type": "boolean",
+            "description": "Live talk: the answer is read aloud, so it comes short and plain."
+          },
           "text": {
             "type": "string"
           },

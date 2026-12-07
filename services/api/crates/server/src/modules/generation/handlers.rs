@@ -42,6 +42,9 @@ pub struct SendRequest {
     /// Searches the internet for the AI, or adds today's headlines.
     #[serde(default)]
     use_news: bool,
+    /// Live talk: the answer is read aloud, so it comes short and plain.
+    #[serde(default)]
+    spoken: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -91,6 +94,7 @@ pub async fn send(
             conversation_id,
             text,
             use_news: body.use_news,
+            spoken: body.spoken,
             model_id: body.model_id,
             idempotency_key: key,
             history: None,

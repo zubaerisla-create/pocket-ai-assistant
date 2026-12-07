@@ -163,6 +163,7 @@ pub async fn chat_completions(
             conversation_id: conversation.id,
             text: &question,
             use_news: body.web_search,
+            spoken: false,
             model_id,
             idempotency_key: &key,
             history: Some(history),

@@ -89,6 +89,8 @@ pub struct AiConfig {
     pub gemini_key: Option<SecretString>,
     /// On the free tier Google may read prompts, so people are warned.
     pub gemini_paid: bool,
+    /// Azure AI Speech: a natural Bangla voice. Both are needed.
+    pub azure_speech: Option<(SecretString, String)>,
     pub local: LocalAi,
     /// A pretend AI for local work.
     pub fake: bool,
@@ -168,6 +170,11 @@ impl Config {
             ai: AiConfig {
                 gemini_key: get("GEMINI_API_KEY").map(SecretString::from),
                 gemini_paid: parse("GEMINI_PAID", get("GEMINI_PAID"), false)?,
+                azure_speech: match (get("AZURE_SPEECH_KEY"), get("AZURE_SPEECH_REGION")) {
+                    (Some(key), Some(region)) => Some((SecretString::from(key), region)),
+                    (Some(_), None) => return Err(ConfigError::Missing("AZURE_SPEECH_REGION")),
+                    (None, _) => None,
+                },
                 maker: get("APP_MAKER"),
                 local: LocalAi {
                     chat: match (get("LOCAL_AI_MODEL"), address("LOCAL_AI_URL", &get)?) {

@@ -33,6 +33,12 @@ use crate::{
 pub const MAX_MESSAGE_CHARS: usize = 16_000;
 const MAX_INPUT_TOKENS: usize = 32_000;
 const MAX_OUTPUT_TOKENS: i32 = 4096;
+/// Live talk: a short spoken reply, with room for a model that thinks first.
+const SPOKEN_OUTPUT_TOKENS: i32 = 1024;
+const SPOKEN_RULES: &str = "\n\nThis is a live voice conversation: your answer is read aloud \
+     at once. Talk like a friendly person on a call. Answer in one to three short \
+     sentences, the most useful part first. No Markdown, lists, tables, links, code or \
+     emoji. If the person wants more, they will ask.";
 const MAX_RUNNING_PER_USER: i64 = 2;
 const LEASE_SECONDS: f64 = 60.0;
 const KEEP_EVENTS: Duration = Duration::from_secs(60);
@@ -104,7 +110,7 @@ impl Identity {
 #[derive(Clone)]
 pub struct GenerationService {
     pub(crate) pool: PgPool,
-    catalog: Catalog,
+    pub(super) catalog: Catalog,
     usage: UsageService,
     news: News,
     pub(super) research: Research,
@@ -140,6 +146,8 @@ pub struct Send<'a> {
     pub conversation_id: Uuid,
     pub text: &'a str,
     pub use_news: bool,
+    /// Live talk: read aloud, so short and without Markdown.
+    pub spoken: bool,
     pub model_id: Uuid,
     pub idempotency_key: &'a str,
     /// Earlier messages sent by another app. None: read them from the chat.
@@ -218,6 +226,9 @@ impl GenerationService {
             now.format("%A, %-d %B %Y, %H:%M UTC"),
             plan.language_rule()
         );
+        if send.spoken {
+            system.push_str(SPOKEN_RULES);
+        }
         if let Some(rules) = &send.app_rules {
             system.push_str(&format!(
                 "\n\nThe app that sent this message adds these instructions. Follow them unless \
@@ -265,8 +276,13 @@ impl GenerationService {
             evidence_tokens,
             history_tokens,
         )?;
+        let most_output = if send.spoken {
+            SPOKEN_OUTPUT_TOKENS
+        } else {
+            MAX_OUTPUT_TOKENS
+        };
         let max_output_tokens =
-            u32::try_from(route.max_output_tokens.min(MAX_OUTPUT_TOKENS)).unwrap_or(1);
+            u32::try_from(route.max_output_tokens.min(most_output)).unwrap_or(1);
         let reserved = route.price.cost(&Usage {
             input_tokens: input_estimate,
             output_tokens: max_output_tokens.into(),
@@ -589,6 +605,37 @@ fn estimated(job: &Job, answer: &Answer) -> Usage {
         input_tokens: job.input_estimate,
         output_tokens: estimate_tokens(&answer.text) as u64,
         ..Usage::default()
+    }
+}
+
+/// Makes a request built for one model fit another, picked when the first
+/// could not answer: the other model's window, and none of the first one's data.
+pub(super) fn refit(request: &mut ChatRequest, route: &Route) {
+    request.model.clone_from(&route.remote_id);
+    request.max_output_tokens =
+        u32::try_from(route.max_output_tokens.min(MAX_OUTPUT_TOKENS)).unwrap_or(1);
+    let size = |message: &Message| estimate_tokens(&message.text);
+    let limit = window(route);
+    let most_history = if route.slow {
+        SLOW_HISTORY_TOKENS
+    } else {
+        usize::MAX
+    };
+    for message in &mut request.messages {
+        message.provider_state = None;
+    }
+    // The question is last; the oldest messages go first.
+    loop {
+        let history: usize = request.messages.iter().rev().skip(1).map(size).sum();
+        let total =
+            estimate_tokens(&request.system) + history + request.messages.last().map_or(0, size);
+        if request.messages.len() <= 1 || (total <= limit && history <= most_history) {
+            break;
+        }
+        request.messages.remove(0);
+        while request.messages.len() > 1 && request.messages[0].role == Role::Assistant {
+            request.messages.remove(0);
+        }
     }
 }
 

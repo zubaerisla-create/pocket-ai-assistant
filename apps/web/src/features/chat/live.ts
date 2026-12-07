@@ -13,6 +13,8 @@ type Events = {
 };
 
 const QUIET_ROUNDS = 3;
+/** After the last word heard, how long a pause ends the turn. The browser itself waits longer. */
+const END_OF_TURN_MS = 1000;
 
 /** How far the text can be spoken now: whole sentences, and no open code block. */
 export function speakableEnd(text: string, from: number, done: boolean): number {
@@ -115,17 +117,24 @@ export class LiveTalk {
     const recognition: Recognition = new Made();
     let heard = "";
     let error = "";
+    let pause: ReturnType<typeof setTimeout> | undefined;
     recognition.lang = this.language;
-    recognition.interimResults = false;
+    // Words as they are heard, so a short pause can end the turn.
+    recognition.interimResults = true;
     recognition.onresult = (event) => {
       heard = Array.from(event.results, (result) => result[0]?.transcript ?? "")
         .join(" ")
         .trim();
+      clearTimeout(pause);
+      pause = setTimeout(() => {
+        if (this.recognition === recognition) recognition.stop();
+      }, END_OF_TURN_MS);
     };
     recognition.onerror = (event) => {
       error = event.error;
     };
     recognition.onend = () => {
+      clearTimeout(pause);
       if (this.recognition !== recognition) return;
       this.recognition = null;
       if (heard) this.send(heard);

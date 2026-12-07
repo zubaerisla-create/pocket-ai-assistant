@@ -1,7 +1,8 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use ai::{
-    EmbeddingProvider, HearingProvider, SpeechProvider,
+    EmbeddingProvider, HearingProvider, SpeechChain, SpeechProvider,
+    azure::Azure,
     fake::Fake,
     gemini::Gemini,
     local::{Ollama, OllamaEmbed, Piper, Whisper},
@@ -103,19 +104,27 @@ fn hearing(ai: &AiConfig) -> Result<Option<Arc<dyn HearingProvider>>, ApiError> 
     })
 }
 
-/// Our own voice first. Gemini with free keys only: the budget does not count what speech costs yet.
+/// Azure's natural voice first, then our own voice for when Azure's free
+/// characters run out. Gemini with free keys only: the budget does not count
+/// what speech costs yet.
 fn speech(ai: &AiConfig) -> Result<Option<Arc<dyn SpeechProvider>>, ApiError> {
+    let mut voices: Vec<Arc<dyn SpeechProvider>> = Vec::new();
+    if let Some((key, region)) = &ai.azure_speech {
+        let azure = Azure::new(key, region).map_err(ApiError::internal)?;
+        voices.push(Arc::new(azure));
+    }
     if let Some(url) = &ai.local.speech_url {
-        let piper = Piper::new(url).map_err(ApiError::internal)?;
-        return Ok(Some(Arc::new(piper)));
+        voices.push(Arc::new(Piper::new(url).map_err(ApiError::internal)?));
+    } else if let Some(key) = &ai.gemini_key
+        && !ai.gemini_paid
+    {
+        voices.push(Arc::new(Gemini::new(key).map_err(ApiError::internal)?));
     }
-    match &ai.gemini_key {
-        Some(key) if !ai.gemini_paid => {
-            let gemini = Gemini::new(key).map_err(ApiError::internal)?;
-            Ok(Some(Arc::new(gemini)))
-        }
-        _ => Ok(None),
-    }
+    Ok(match voices.len() {
+        0 => None,
+        1 => voices.pop(),
+        _ => Some(Arc::new(SpeechChain(voices))),
+    })
 }
 
 /// A paid Gemini key needs a budget. A free key has no cost, so it does not.

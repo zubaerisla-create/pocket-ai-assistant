@@ -194,6 +194,26 @@ impl Catalog {
         Ok(on == Some(true))
     }
 
+    /// The next model to try when one could not answer (out of tokens, busy or
+    /// broken), in the order the chat lists them, with its name.
+    pub async fn fallback(
+        &self,
+        user_id: Uuid,
+        tried: &[Uuid],
+        now: DateTime<Utc>,
+    ) -> Option<(Route, String)> {
+        let models = self.available(user_id).await.ok()?;
+        for model in models
+            .into_iter()
+            .filter(|model| !tried.contains(&model.id))
+        {
+            if let Ok(route) = self.route(user_id, model.id, now).await {
+                return Some((route, model.name));
+            }
+        }
+        None
+    }
+
     /// Checks everything again, because model IDs from clients are not trusted.
     pub async fn route(
         &self,

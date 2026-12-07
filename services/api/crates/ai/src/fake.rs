@@ -20,6 +20,10 @@ impl ChatProvider for Fake {
             .last()
             .map(|message| message.text.clone())
             .unwrap_or_default();
+        // Out of tokens, but only the first fake model: the next one answers.
+        if prompt.contains("[busy]") && request.model == "fake" {
+            return Err(ProviderError::RateLimited);
+        }
         if prompt.contains("[fail]") {
             return Err(ProviderError::InvalidRequest);
         }

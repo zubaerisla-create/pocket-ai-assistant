@@ -1191,6 +1191,8 @@ export interface components {
         SendRequest: {
             /** Format: uuid */
             model_id: string;
+            /** @description Live talk: the answer is read aloud, so it comes short and plain. */
+            spoken?: boolean;
             text: string;
             /** @description Searches the internet for the AI, or adds today's headlines. */
             use_news?: boolean;
