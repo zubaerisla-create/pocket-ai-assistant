@@ -1343,6 +1343,99 @@
         }
       }
     },
+    "/api/v1/guest/generations/{id}/cancel": {
+      "post": {
+        "tags": [
+          "generation"
+        ],
+        "operationId": "guest_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/guest/messages": {
+      "post": {
+        "tags": [
+          "generation"
+        ],
+        "operationId": "guest_send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestSendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/guest/status": {
+      "get": {
+        "tags": [
+          "generation"
+        ],
+        "operationId": "guest_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/keys": {
       "get": {
         "tags": [
@@ -2528,6 +2621,70 @@
             "format": "uuid"
           },
           "status": {
+            "type": "string"
+          }
+        }
+      },
+      "GuestSendRequest": {
+        "type": "object",
+        "required": [
+          "text",
+          "model_id"
+        ],
+        "properties": {
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuestTurn"
+            },
+            "description": "Earlier messages in this browser session so the AI remembers the chat."
+          },
+          "model_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spoken": {
+            "type": "boolean",
+            "description": "Live talk: the answer is read aloud, so it comes short and plain."
+          },
+          "text": {
+            "type": "string"
+          },
+          "use_news": {
+            "type": "boolean",
+            "description": "Searches the internet for the AI, or adds today's headlines."
+          }
+        }
+      },
+      "GuestStatus": {
+        "type": "object",
+        "required": [
+          "used",
+          "limit"
+        ],
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "used": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GuestTurn": {
+        "type": "object",
+        "required": [
+          "role",
+          "text"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "\"user\" or \"assistant\"."
+          },
+          "text": {
             "type": "string"
           }
         }

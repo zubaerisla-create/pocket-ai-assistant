@@ -39,8 +39,51 @@ export function followAnswer(generationId: string, handlers: StreamHandlers): Pr
   return follow(null, generationId, handlers);
 }
 
+export async function sendGuestMessage(
+  body: {
+    text: string;
+    model_id: string;
+    use_news: boolean;
+    spoken?: boolean;
+    history: { role: "user" | "assistant"; text: string }[];
+  },
+  handlers: StreamHandlers,
+): Promise<StreamEnd> {
+  const response = await request("/guest/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return followOnce(response, handlers);
+}
+
 export function stopAnswer(generationId: string): Promise<void> {
   return send("POST", `/generations/${generationId}/cancel`, { loggedIn: true });
+}
+
+export function stopGuestAnswer(generationId: string): Promise<void> {
+  return send("POST", `/guest/generations/${generationId}/cancel`);
+}
+
+/** Reads a single guest SSE stream until the answer ends. */
+async function followOnce(response: Response, handlers: StreamHandlers): Promise<StreamEnd> {
+  try {
+    if (!response.body) throw new TypeError("no body");
+    for await (const event of readEvents(response.body)) {
+      if (event.name === "started") {
+        const started = JSON.parse(event.data) as {
+          generation_id: string;
+          assistant_message_id?: string | null;
+        };
+        handlers.onStart(started.generation_id, started.assistant_message_id ?? undefined);
+      }
+      const end = handle(event, handlers);
+      if (end) return end;
+    }
+  } catch (error) {
+    if (error instanceof ApiFailure && error.code !== "offline" && error.code !== "unknown") throw error;
+  }
+  return { status: "failed", message: "Connection lost. Please try again." };
 }
 
 /** Reads until the answer ends. Reconnects when the connection drops. */

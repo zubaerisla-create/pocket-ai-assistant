@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE spend_periods SET reserved_micros = GREATEST(reserved_micros - $4, 0),\n                            spent_micros = spent_micros + $5,\n                            reserved_tokens = GREATEST(reserved_tokens - $6, 0),\n                            used_tokens = used_tokens + $7,\n                            request_count = request_count - CASE WHEN $8 THEN 1 ELSE 0 END\n                     WHERE scope = $1 AND period_kind = $2 AND period_start = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Date",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6254de745c7c9b6913b4a7e9875b380cbfb3b4e480245d9338ff7c2b3536026"
+}

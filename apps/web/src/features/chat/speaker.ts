@@ -35,13 +35,16 @@ export class Speaker {
   constructor(
     private readonly onIdle: () => void,
     private readonly onProblem: (text: string) => void,
+    private readonly browserOnly = false,
   ) {}
 
   /** Call from a tap: phones block sound that no tap started. */
   unlock() {
-    this.useBrowser = false;
-    this.context ??= new AudioContext();
-    void this.context.resume();
+    this.useBrowser = this.browserOnly;
+    if (!this.browserOnly) {
+      this.context ??= new AudioContext();
+      void this.context.resume();
+    }
     if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
   }
 

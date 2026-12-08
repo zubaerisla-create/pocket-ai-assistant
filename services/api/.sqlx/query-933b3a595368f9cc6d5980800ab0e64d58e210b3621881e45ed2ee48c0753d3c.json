@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE guest_sessions\n                 SET message_count = message_count + 1, last_seen_at = now()\n                 WHERE token_hash = $1 AND message_count < $2\n                 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "guest_sessions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "933b3a595368f9cc6d5980800ab0e64d58e210b3621881e45ed2ee48c0753d3c"
+}

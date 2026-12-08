@@ -10,6 +10,7 @@ export function useLive(
   busy: boolean,
   onHeard: (text: string) => void,
   onStopAnswer: () => void,
+  guest = false,
 ) {
   const [phase, setPhase] = useState<Phase>("off");
   const [problem, setProblem] = useState("");
@@ -24,11 +25,12 @@ export function useLive(
 
   // Asked early: live talk must start inside the tap itself.
   useEffect(() => {
+    if (guest) return;
     request("/speech/settings", { cache: "no-store" })
       .then((response) => response.json() as Promise<{ hears: boolean }>)
       .then((settings) => setServerHears(settings.hears))
       .catch(() => undefined);
-  }, []);
+  }, [guest]);
 
   useEffect(() => {
     const made = new LiveTalk({
@@ -36,10 +38,11 @@ export function useLive(
       onProblem: setProblem,
       onHeard: (text) => newest.current.onHeard(text),
       onStopAnswer: () => newest.current.onStopAnswer(),
+      browserOnly: guest,
     });
     talk.current = made;
     return () => made.stop();
-  }, []);
+  }, [guest]);
 
   useEffect(() => {
     talk.current?.update(last && { id: last.id, text: last.text, failed: last.status === "failed" }, busy);

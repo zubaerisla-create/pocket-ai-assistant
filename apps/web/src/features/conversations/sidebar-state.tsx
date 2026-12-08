@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState } from "react";
 import { MenuIcon, NewChatIcon, SidebarIcon } from "@/components/ui/icons";
+import { clearGuestChat } from "@/features/chat/use-chat";
 
 type SidebarState = {
   /** The drawer on phones and tablets. */
@@ -47,7 +48,12 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 items-center">{children}</div>
       {/* A full page load clears the old chat from the screen. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-      <a href="/" aria-label="New chat" className={`${iconButton} inline-flex ${collapsed ? "" : "lg:hidden"}`}>
+      <a
+        href="/"
+        aria-label="New chat"
+        onClick={clearGuestChat}
+        className={`${iconButton} inline-flex ${collapsed ? "" : "lg:hidden"}`}
+      >
         <NewChatIcon />
       </a>
     </header>

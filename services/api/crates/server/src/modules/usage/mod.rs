@@ -89,7 +89,31 @@ impl UsageService {
         tokens: i64,
         now: DateTime<Utc>,
     ) -> Result<(), ApiError> {
-        for limit in self.limits(db, user_id, provider_code, now).await? {
+        let limits = self.limits(db, user_id, provider_code, now).await?;
+        self.reserve_limits(db, &limits, micros, tokens).await
+    }
+
+    /// Checks provider and site spending limits for a guest chat call.
+    pub async fn reserve_guest(
+        &self,
+        db: &mut PgConnection,
+        provider_code: &str,
+        micros: i64,
+        tokens: i64,
+        now: DateTime<Utc>,
+    ) -> Result<(), ApiError> {
+        let limits = self.guest_limits(db, provider_code, now).await?;
+        self.reserve_limits(db, &limits, micros, tokens).await
+    }
+
+    async fn reserve_limits(
+        &self,
+        db: &mut PgConnection,
+        limits: &[Limit],
+        micros: i64,
+        tokens: i64,
+    ) -> Result<(), ApiError> {
+        for limit in limits {
             let done = sqlx::query!(
                 "INSERT INTO spend_periods AS s
                      (scope, period_kind, period_start, reserved_micros, request_count,
@@ -119,10 +143,61 @@ impl UsageService {
                 if limit.error == ApiError::AiOff {
                     tracing::warn!(scope = limit.scope, "AI spending limit reached");
                 }
-                return Err(limit.error);
+                return Err(limit.error.clone());
             }
         }
         Ok(())
+    }
+
+    async fn guest_limits(
+        &self,
+        db: &mut PgConnection,
+        provider_code: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<Limit>, ApiError> {
+        let row = sqlx::query!(
+            r#"SELECT daily_limit_micros AS "provider_day?",
+                      monthly_limit_micros AS "provider_month?"
+               FROM ai_providers WHERE code = $1"#,
+            provider_code
+        )
+        .fetch_one(db)
+        .await?;
+        let day = now.date_naive();
+        let pair = |scope: String, by_day, by_month| {
+            [
+                Limit {
+                    scope: scope.clone(),
+                    kind: "day",
+                    start: day,
+                    micros: by_day,
+                    requests: None,
+                    tokens: None,
+                    error: ApiError::AiOff,
+                },
+                Limit {
+                    scope,
+                    kind: "month",
+                    start: month(day),
+                    micros: by_month,
+                    requests: None,
+                    tokens: None,
+                    error: ApiError::AiOff,
+                },
+            ]
+        };
+        let mut limits = Vec::new();
+        limits.extend(pair(
+            format!("provider:{provider_code}"),
+            row.provider_day,
+            row.provider_month,
+        ));
+        limits.extend(pair(
+            "site".to_owned(),
+            Some(self.budget.daily_micros),
+            Some(self.budget.monthly_micros),
+        ));
+        Ok(limits)
     }
 
     async fn limits(
@@ -227,10 +302,45 @@ impl UsageService {
             "site".to_owned(),
         ];
         // Same order as reserve.
-        for scope in &scopes {
+        self.settle_scopes(
+            db,
+            &scopes,
+            day,
+            held.reserved_micros,
+            held.reserved_tokens,
+            charge,
+        )
+        .await
+    }
+
+    pub async fn settle_guest(
+        &self,
+        db: &mut PgConnection,
+        provider_code: &str,
+        reserved_micros: i64,
+        reserved_tokens: i64,
+        started_at: DateTime<Utc>,
+        charge: &Charge,
+    ) -> Result<(), ApiError> {
+        let day = started_at.date_naive();
+        let scopes = [format!("provider:{provider_code}"), "site".to_owned()];
+        self.settle_scopes(db, &scopes, day, reserved_micros, reserved_tokens, charge)
+            .await
+    }
+
+    async fn settle_scopes(
+        &self,
+        db: &mut PgConnection,
+        scopes: &[String],
+        day: NaiveDate,
+        reserved_micros: i64,
+        reserved_tokens: i64,
+        charge: &Charge,
+    ) -> Result<(), ApiError> {
+        for scope in scopes {
             for (kind, start) in [("day", day), ("month", month(day))] {
                 sqlx::query!(
-                    "UPDATE spend_periods SET reserved_micros = reserved_micros - $4,
+                    "UPDATE spend_periods SET reserved_micros = GREATEST(reserved_micros - $4, 0),
                             spent_micros = spent_micros + $5,
                             reserved_tokens = GREATEST(reserved_tokens - $6, 0),
                             used_tokens = used_tokens + $7,
@@ -239,9 +349,9 @@ impl UsageService {
                     scope,
                     kind,
                     start,
-                    held.reserved_micros,
+                    reserved_micros,
                     charge.cost_micros,
-                    held.reserved_tokens,
+                    reserved_tokens,
                     charge.tokens(),
                     charge.refund_request
                 )

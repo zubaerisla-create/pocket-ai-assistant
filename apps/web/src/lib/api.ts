@@ -16,6 +16,7 @@ import type {
   ConversationList,
   DocumentInfo,
   DocumentList,
+  GuestStatus,
   Me,
   Memory,
   MemoryList,
@@ -58,6 +59,10 @@ export async function getSessions(): Promise<SessionInfo[]> {
 
 export async function getModels(): Promise<ModelInfo[]> {
   return (await read<ModelList>("/models"))?.items ?? [];
+}
+
+export async function getGuestStatus(): Promise<GuestStatus> {
+  return (await read<GuestStatus>("/guest/status")) ?? { used: 0, limit: 4 };
 }
 
 export async function getConversations(): Promise<Conversation[]> {

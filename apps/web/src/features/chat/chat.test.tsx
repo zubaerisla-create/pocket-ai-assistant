@@ -1,10 +1,13 @@
 import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatView } from "./chat-view";
 import { followAnswer, sendMessage } from "./chat-stream";
 import { Composer } from "./composer";
 import { Markdown } from "./markdown";
 import { readEvents } from "./sse";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 
 afterEach(() => {
   cleanup();
@@ -174,5 +177,55 @@ describe("composer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(onStop).toHaveBeenCalled();
     expect(screen.getByText("Test only.")).toBeTruthy();
+  });
+});
+
+describe("guest chat limit", () => {
+  const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+  const models = [{ id: "m1", name: "Fast AI", provider: "Groq", notice: null }];
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    window.localStorage.clear();
+    fetch.mockReset();
+    vi.stubGlobal("fetch", fetch);
+  });
+
+  it("allows 4 free messages and then prompts to log in or sign up", async () => {
+    for (let i = 1; i <= 4; i++) {
+      fetch.mockResolvedValueOnce(
+        new Response(
+          stream(
+            block(1, "started", { generation_id: `g${i}` }) +
+              block(2, "delta", { text: `Reply ${i}` }) +
+              block(3, "completed", { finish_reason: "complete" }),
+          ),
+        ),
+      );
+    }
+
+    render(<ChatView conversationId={null} initial={[]} models={models} guest={{ used: 0, limit: 4 }} />);
+    expect(screen.getByText("4 of 4 free messages left")).toBeTruthy();
+
+    for (let i = 1; i <= 4; i++) {
+      const box = screen.getByLabelText("Message");
+      await userEvent.type(box, `Question ${i}{Enter}`);
+      expect(await screen.findByText(`Reply ${i}`)).toBeTruthy();
+    }
+
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch.mock.calls[0]?.[0]).toBe("/api/v1/guest/messages");
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(screen.getByText("Sign in to keep chatting")).toBeTruthy();
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    expect(screen.getByRole("region", { name: "Login required" })).toBeTruthy();
+  });
+
+  it("locks the composer immediately when all 4 free messages were already used", () => {
+    render(<ChatView conversationId={null} initial={[]} models={models} guest={{ used: 4, limit: 4 }} />);
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    expect(screen.getByText("You've used your 4 free messages")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Log in/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /Sign up/i }).length).toBeGreaterThan(0);
   });
 });

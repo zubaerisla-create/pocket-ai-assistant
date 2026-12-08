@@ -1,4 +1,3 @@
-import { redirect } from "next/navigation";
 import { brandName } from "@/config/brand";
 import { Sidebar } from "@/features/conversations/sidebar";
 import { SidebarProvider } from "@/features/conversations/sidebar-state";
@@ -12,18 +11,18 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const me = await getMe();
-  if (!me) redirect("/login");
+  const conversations = me ? await getConversations() : [];
 
   return (
     <SidebarProvider>
       <div className="flex h-dvh overflow-hidden">
         <Sidebar
           brand={brandName()}
-          name={me.display_name}
-          conversations={await getConversations()}
+          name={me?.display_name ?? null}
+          conversations={conversations}
         />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {!me.email_verified && (
+          {me && !me.email_verified && (
             <div className="flex flex-wrap items-center justify-between gap-2 bg-sidebar px-4 py-2 text-sm">
               <span>Confirm your email to start chatting.</span>
               <ActionButton

@@ -187,6 +187,34 @@ impl Catalog {
             .collect())
     }
 
+    pub async fn available_for_plan(&self, plan_code: &str) -> Result<Vec<ModelInfo>, ApiError> {
+        let rows = sqlx::query!(
+            r#"SELECT m.id, m.name, p.code, p.name AS provider, p.api_key, p.account_id
+               FROM ai_models m
+               JOIN ai_providers p ON p.code = m.provider_code
+               JOIN plan_models pm ON pm.model_id = m.id
+               WHERE pm.plan_code = $1 AND m.enabled AND p.enabled
+                 AND (SELECT enabled FROM ai_switch)
+               ORDER BY p.sort_order, m.sort_order, m.name"#,
+            plan_code
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let using =
+                    self.using(&row.code, row.api_key.as_deref(), row.account_id.as_deref())?;
+                Some(ModelInfo {
+                    id: row.id,
+                    name: row.name,
+                    provider: row.provider,
+                    notice: using.notice,
+                })
+            })
+            .collect())
+    }
+
     pub async fn is_on(&self) -> Result<bool, ApiError> {
         let on = sqlx::query_scalar!("SELECT enabled FROM ai_switch")
             .fetch_optional(&self.pool)
@@ -208,6 +236,24 @@ impl Catalog {
             .filter(|model| !tried.contains(&model.id))
         {
             if let Ok(route) = self.route(user_id, model.id, now).await {
+                return Some((route, model.name));
+            }
+        }
+        None
+    }
+
+    pub async fn fallback_for_plan(
+        &self,
+        plan_code: &str,
+        tried: &[Uuid],
+        now: DateTime<Utc>,
+    ) -> Option<(Route, String)> {
+        let models = self.available_for_plan(plan_code).await.ok()?;
+        for model in models
+            .into_iter()
+            .filter(|model| !tried.contains(&model.id))
+        {
+            if let Ok(route) = self.route_for_plan(plan_code, model.id, now).await {
                 return Some((route, model.name));
             }
         }
@@ -240,6 +286,66 @@ impl Catalog {
                WHERE m.id = $1 AND u.id = $2 AND m.enabled AND p.enabled"#,
             model_id,
             user_id,
+            now
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(ApiError::ModelNotAvailable)?;
+        let provider = self
+            .using(
+                &row.provider_code,
+                row.api_key.as_deref(),
+                row.account_id.as_deref(),
+            )
+            .ok_or(ApiError::ModelNotAvailable)?;
+        Ok(Route {
+            model_id,
+            chat: provider.chat,
+            slow: provider.slow,
+            provider_code: row.provider_code,
+            remote_id: row.remote_id,
+            context_tokens: row.context_tokens,
+            max_output_tokens: row.max_output_tokens,
+            price: if provider.free {
+                Price {
+                    input: 0,
+                    cached: 0,
+                    output: 0,
+                }
+            } else {
+                Price {
+                    input: row.input,
+                    cached: row.cached,
+                    output: row.output,
+                }
+            },
+        })
+    }
+
+    pub async fn route_for_plan(
+        &self,
+        plan_code: &str,
+        model_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Route, ApiError> {
+        if !self.is_on().await? {
+            return Err(ApiError::AiOff);
+        }
+        let row = sqlx::query!(
+            r#"SELECT m.remote_id, m.provider_code, m.context_tokens, m.max_output_tokens, p.api_key,
+                      p.account_id,
+                      price.input_micros_per_million AS input,
+                      price.cached_micros_per_million AS cached,
+                      price.output_micros_per_million AS output
+               FROM ai_models m
+               JOIN ai_providers p ON p.code = m.provider_code
+               JOIN plan_models pm ON pm.model_id = m.id
+               JOIN LATERAL (SELECT * FROM model_prices
+                             WHERE model_id = m.id AND effective_from <= $3
+                             ORDER BY effective_from DESC LIMIT 1) price ON true
+               WHERE m.id = $1 AND pm.plan_code = $2 AND m.enabled AND p.enabled"#,
+            model_id,
+            plan_code,
             now
         )
         .fetch_optional(&self.pool)

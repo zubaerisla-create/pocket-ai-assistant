@@ -17,6 +17,7 @@ use super::{
 use crate::{
     error::ApiError,
     modules::{
+        auth::token::{self, Token},
         catalog::{Catalog, Price, Route},
         conversations::service as conversations,
         knowledge::service::Knowledge,
@@ -31,6 +32,8 @@ use crate::{
 };
 
 pub const MAX_MESSAGE_CHARS: usize = 16_000;
+/// Free messages a visitor may send before logging in or creating an account.
+pub const GUEST_MESSAGE_LIMIT: i32 = 4;
 const MAX_INPUT_TOKENS: usize = 32_000;
 const MAX_OUTPUT_TOKENS: i32 = 4096;
 /// Live talk: a short spoken reply, with room for a model that thinks first.
@@ -120,13 +123,25 @@ pub struct GenerationService {
     pub(super) identity: Arc<Identity>,
     pub(super) times: Times,
     live: Arc<Mutex<HashMap<Uuid, Arc<Live>>>>,
+    guest_live: Arc<Mutex<HashMap<Uuid, Vec<u8>>>>,
     tasks: TaskTracker,
+}
+
+pub enum Owner {
+    User {
+        user_id: Uuid,
+        assistant_message_id: Uuid,
+    },
+    Guest {
+        session_id: Uuid,
+        reserved_micros: i64,
+        reserved_tokens: i64,
+    },
 }
 
 pub struct Job {
     pub generation_id: Uuid,
-    pub user_id: Uuid,
-    pub assistant_message_id: Uuid,
+    pub owner: Owner,
     pub model_id: Uuid,
     pub provider_code: String,
     pub price: Price,
@@ -139,6 +154,20 @@ pub struct Job {
     pub plan: Plan,
     /// Room for evidence in the AI's instructions. Zero: no research.
     pub evidence_bytes: usize,
+}
+
+pub struct GuestSend<'a> {
+    pub token_hash: Option<Vec<u8>>,
+    pub text: &'a str,
+    pub use_news: bool,
+    pub spoken: bool,
+    pub model_id: Uuid,
+    pub history: Vec<conversations::PathMessage>,
+}
+
+pub struct GuestStarted {
+    pub live: Arc<Live>,
+    pub new_token: Option<String>,
 }
 
 pub struct Send<'a> {
@@ -207,6 +236,7 @@ impl GenerationService {
             identity: Arc::new(identity),
             times,
             live: Arc::default(),
+            guest_live: Arc::default(),
             tasks: TaskTracker::new(),
         }
     }
@@ -351,8 +381,10 @@ impl GenerationService {
         self.start(
             Job {
                 generation_id,
-                user_id: send.user_id,
-                assistant_message_id: turn.assistant_message_id,
+                owner: Owner::User {
+                    user_id: send.user_id,
+                    assistant_message_id: turn.assistant_message_id,
+                },
                 model_id: route.model_id,
                 provider_code: route.provider_code,
                 price: route.price,
@@ -370,9 +402,182 @@ impl GenerationService {
                 plan,
                 evidence_bytes: evidence_tokens * 2,
             },
-            turn.user_message_id,
+            Some(turn.user_message_id),
         );
         Ok(generation_id)
+    }
+
+    pub async fn guest_used(&self, token_hash: &[u8]) -> Result<i32, ApiError> {
+        let count = sqlx::query_scalar!(
+            "SELECT message_count FROM guest_sessions WHERE token_hash = $1",
+            token_hash
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(count.unwrap_or(0).clamp(0, GUEST_MESSAGE_LIMIT))
+    }
+
+    /// Starts an answer for a guest visitor, enforcing the free message limit.
+    pub async fn send_guest(&self, send: GuestSend<'_>) -> Result<GuestStarted, ApiError> {
+        let now = Utc::now();
+        let route = self
+            .catalog
+            .route_for_plan("free", send.model_id, now)
+            .await?;
+
+        let plan = router::plan(send.text, send.use_news, self.research.can_search());
+        let mut system = format!(
+            "{}\n\nThe time now is {}. {}",
+            self.system_prompt,
+            now.format("%A, %-d %B %Y, %H:%M UTC"),
+            plan.language_rule()
+        );
+        if send.spoken {
+            system.push_str(SPOKEN_RULES);
+        }
+        if !self.research.can_search() && (send.use_news || plan.needs_fresh) {
+            system.push_str(&self.headlines(&route).await);
+        }
+        let may_research = plan.intent != Intent::Identity && plan.use_web;
+        let most_evidence = if route.slow {
+            SLOW_EVIDENCE_TOKENS
+        } else {
+            MAX_EVIDENCE_TOKENS
+        };
+        let evidence_tokens = if may_research {
+            (window(&route) * 2 / 5).min(most_evidence)
+        } else {
+            0
+        };
+        let history_tokens = if route.slow {
+            SLOW_HISTORY_TOKENS
+        } else {
+            usize::MAX
+        };
+        let (messages, input_estimate) = context(
+            &system,
+            send.history,
+            send.text,
+            &route,
+            evidence_tokens,
+            history_tokens,
+        )?;
+        let most_output = if send.spoken {
+            SPOKEN_OUTPUT_TOKENS
+        } else {
+            MAX_OUTPUT_TOKENS
+        };
+        let max_output_tokens =
+            u32::try_from(route.max_output_tokens.min(most_output)).unwrap_or(1);
+        let reserved = route.price.cost(&Usage {
+            input_tokens: input_estimate,
+            output_tokens: max_output_tokens.into(),
+            ..Usage::default()
+        });
+        let reserved_tokens =
+            i64::try_from(input_estimate + u64::from(max_output_tokens)).unwrap_or(i64::MAX);
+
+        let mut tx = self.pool.begin().await?;
+        let (session_id, active_hash, new_token) = if let Some(hash) = send.token_hash {
+            let claimed = sqlx::query_scalar!(
+                "UPDATE guest_sessions
+                 SET message_count = message_count + 1, last_seen_at = now()
+                 WHERE token_hash = $1 AND message_count < $2
+                 RETURNING id",
+                hash.as_slice(),
+                GUEST_MESSAGE_LIMIT
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(id) = claimed {
+                (id, hash, None)
+            } else {
+                let exists = sqlx::query_scalar!(
+                    "SELECT id FROM guest_sessions WHERE token_hash = $1",
+                    hash.as_slice()
+                )
+                .fetch_optional(&mut *tx)
+                .await?;
+                if exists.is_some() {
+                    return Err(ApiError::GuestLimitReached);
+                }
+                let fresh = Token::generate()?;
+                let fresh_hash = token::hash(fresh.as_str());
+                let id = sqlx::query_scalar!(
+                    "INSERT INTO guest_sessions (token_hash, message_count)
+                     VALUES ($1, 1) RETURNING id",
+                    fresh_hash.as_slice()
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                (id, fresh_hash, Some(fresh.as_str().to_owned()))
+            }
+        } else {
+            let fresh = Token::generate()?;
+            let fresh_hash = token::hash(fresh.as_str());
+            let id = sqlx::query_scalar!(
+                "INSERT INTO guest_sessions (token_hash, message_count)
+                 VALUES ($1, 1) RETURNING id",
+                fresh_hash.as_slice()
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            (id, fresh_hash, Some(fresh.as_str().to_owned()))
+        };
+
+        self.usage
+            .reserve_guest(
+                &mut tx,
+                &route.provider_code,
+                reserved,
+                reserved_tokens,
+                now,
+            )
+            .await?;
+        tx.commit().await?;
+
+        let generation_id = Uuid::now_v7();
+        let job = Job {
+            generation_id,
+            owner: Owner::Guest {
+                session_id,
+                reserved_micros: reserved,
+                reserved_tokens,
+            },
+            model_id: route.model_id,
+            provider_code: route.provider_code,
+            price: route.price,
+            chat: route.chat,
+            slow: route.slow,
+            request: ChatRequest {
+                model: route.remote_id,
+                system,
+                messages,
+                max_output_tokens,
+            },
+            input_estimate,
+            started_at: now,
+            question: send.text.to_owned(),
+            plan,
+            evidence_bytes: evidence_tokens * 2,
+        };
+        self.guest_live_map().insert(generation_id, active_hash);
+        let live = self.start(job, None);
+        Ok(GuestStarted { live, new_token })
+    }
+
+    pub fn cancel_guest(&self, token_hash: &[u8], id: Uuid) -> Result<(), ApiError> {
+        let owns = self
+            .guest_live_map()
+            .get(&id)
+            .is_some_and(|saved| saved.as_slice() == token_hash);
+        if !owns {
+            return Err(ApiError::NotFound);
+        }
+        if let Some(live) = self.live(id) {
+            live.cancel.cancel();
+        }
+        Ok(())
     }
 
     /// Today's headlines, when they fit the model.
@@ -384,14 +589,23 @@ impl GenerationService {
         rules
     }
 
-    fn start(&self, job: Job, user_message_id: Uuid) {
+    fn start(&self, job: Job, user_message_id: Option<Uuid>) -> Arc<Live> {
+        let assistant_message_id = match job.owner {
+            Owner::User {
+                assistant_message_id,
+                ..
+            } => Some(assistant_message_id),
+            Owner::Guest { .. } => None,
+        };
         let live = Arc::new(Live::new(LiveEvent::Started {
             generation_id: job.generation_id,
-            user_message_id: Some(user_message_id),
-            assistant_message_id: Some(job.assistant_message_id),
+            user_message_id,
+            assistant_message_id,
         }));
         self.live_map().insert(job.generation_id, live.clone());
-        self.tasks.spawn(runner::run(self.clone(), job, live));
+        self.tasks
+            .spawn(runner::run(self.clone(), job, live.clone()));
+        live
     }
 
     async fn by_key(&self, user_id: Uuid, key: &str) -> Result<Option<Uuid>, ApiError> {
@@ -441,6 +655,13 @@ impl GenerationService {
         answer: &Answer,
         text_changed: bool,
     ) -> Result<(), ApiError> {
+        let Owner::User {
+            assistant_message_id,
+            ..
+        } = job.owner
+        else {
+            return Ok(());
+        };
         let mut tx = self.pool.begin().await?;
         sqlx::query!(
             "UPDATE generations SET lease_expires_at = now() + make_interval(secs => $2)
@@ -453,7 +674,7 @@ impl GenerationService {
         if text_changed {
             conversations::save_answer(
                 &mut tx,
-                job.assistant_message_id,
+                assistant_message_id,
                 &answer.text,
                 "running",
                 None,
@@ -470,31 +691,6 @@ impl GenerationService {
         outcome: Outcome,
         activity: &Activity,
     ) -> Result<(), ApiError> {
-        let mut tx = self.pool.begin().await?;
-        let reserved = sqlx::query!(
-            "UPDATE generations SET status = $2, error_code = $3, finished_at = now()
-             WHERE id = $1 AND status = 'running' RETURNING reserved_micros, reserved_tokens",
-            job.generation_id,
-            outcome.status(),
-            outcome.error_code()
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        // None: the sweeper already closed it.
-        let Some(reserved) = reserved else {
-            return Ok(());
-        };
-        conversations::save_answer(
-            &mut tx,
-            job.assistant_message_id,
-            &answer.text,
-            outcome.status(),
-            answer.provider_state.as_ref(),
-        )
-        .await?;
-        if !activity.steps.is_empty() {
-            conversations::save_activity(&mut tx, job.assistant_message_id, activity).await?;
-        }
         let usage = answer.usage.unwrap_or_else(|| estimated(job, answer));
         let charge = Charge {
             cost_micros: job.price.cost(&usage),
@@ -503,17 +699,77 @@ impl GenerationService {
             refund_request: !matches!(outcome, Outcome::Finished(_))
                 && answer.text.trim().is_empty(),
         };
-        let held = Reservation {
-            user_id: job.user_id,
-            provider_code: &job.provider_code,
-            model_id: job.model_id,
-            generation_id: job.generation_id,
-            reserved_micros: reserved.reserved_micros,
-            reserved_tokens: reserved.reserved_tokens,
-            started_at: job.started_at,
-        };
-        self.usage.settle(&mut tx, &held, &charge).await?;
-        Ok(tx.commit().await?)
+        match job.owner {
+            Owner::User {
+                user_id,
+                assistant_message_id,
+            } => {
+                let mut tx = self.pool.begin().await?;
+                let reserved = sqlx::query!(
+                    "UPDATE generations SET status = $2, error_code = $3, finished_at = now()
+                     WHERE id = $1 AND status = 'running' RETURNING reserved_micros, reserved_tokens",
+                    job.generation_id,
+                    outcome.status(),
+                    outcome.error_code()
+                )
+                .fetch_optional(&mut *tx)
+                .await?;
+                // None: the sweeper already closed it.
+                let Some(reserved) = reserved else {
+                    return Ok(());
+                };
+                conversations::save_answer(
+                    &mut tx,
+                    assistant_message_id,
+                    &answer.text,
+                    outcome.status(),
+                    answer.provider_state.as_ref(),
+                )
+                .await?;
+                if !activity.steps.is_empty() {
+                    conversations::save_activity(&mut tx, assistant_message_id, activity).await?;
+                }
+                let held = Reservation {
+                    user_id,
+                    provider_code: &job.provider_code,
+                    model_id: job.model_id,
+                    generation_id: job.generation_id,
+                    reserved_micros: reserved.reserved_micros,
+                    reserved_tokens: reserved.reserved_tokens,
+                    started_at: job.started_at,
+                };
+                self.usage.settle(&mut tx, &held, &charge).await?;
+                Ok(tx.commit().await?)
+            }
+            Owner::Guest {
+                session_id,
+                reserved_micros,
+                reserved_tokens,
+            } => {
+                let mut tx = self.pool.begin().await?;
+                self.usage
+                    .settle_guest(
+                        &mut tx,
+                        &job.provider_code,
+                        reserved_micros,
+                        reserved_tokens,
+                        job.started_at,
+                        &charge,
+                    )
+                    .await?;
+                if charge.refund_request {
+                    sqlx::query!(
+                        "UPDATE guest_sessions
+                         SET message_count = GREATEST(message_count - 1, 0)
+                         WHERE id = $1",
+                        session_id
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                Ok(tx.commit().await?)
+            }
+        }
     }
 
     /// Closes answers whose server died. Charges the whole reservation, since
@@ -589,11 +845,18 @@ impl GenerationService {
         tokio::spawn(async move {
             tokio::time::sleep(KEEP_EVENTS).await;
             service.live_map().remove(&id);
+            service.guest_live_map().remove(&id);
         });
     }
 
     fn live_map(&self) -> MutexGuard<'_, HashMap<Uuid, Arc<Live>>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn guest_live_map(&self) -> MutexGuard<'_, HashMap<Uuid, Vec<u8>>> {
+        self.guest_live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 

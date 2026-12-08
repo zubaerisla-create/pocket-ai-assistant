@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     live::{Live, LiveEvent},
-    service::{GenerationService, Job, refit},
+    service::{GenerationService, Job, Owner, refit},
 };
 use crate::modules::{
     knowledge::service::remember_request,
@@ -296,11 +296,17 @@ fn learn_later(
     reused: Option<Uuid>,
     keep: Option<Vec<SourceRef>>,
 ) {
+    let Owner::User {
+        assistant_message_id: message_id,
+        ..
+    } = job.owner
+    else {
+        return;
+    };
     if reused.is_none() && keep.is_none() {
         return;
     }
     let learning = service.learning.clone();
-    let message_id = job.assistant_message_id;
     let (question, answer, plan) = (job.question.clone(), answer.to_owned(), job.plan);
     tokio::spawn(async move {
         let result = match (reused, keep) {
@@ -319,10 +325,15 @@ fn learn_later(
 }
 
 /// Keeps lasting facts the person tells about themselves.
-async fn learn_about_person(service: &GenerationService, job: &Job, tracker: &Tracker) {
+async fn learn_about_person(
+    service: &GenerationService,
+    user_id: Uuid,
+    question: &str,
+    tracker: &Tracker,
+) {
     let mut saved = Vec::new();
-    for fact in about_person(&job.question) {
-        match service.knowledge.remember_once(job.user_id, &fact).await {
+    for fact in about_person(question) {
+        match service.knowledge.remember_once(user_id, &fact).await {
             Ok(true) => saved.push(fact),
             Ok(false) => {}
             Err(error) => tracing::warn!(%error, "a fact about the person could not be saved"),
@@ -352,33 +363,39 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> P
         job.plan.describe(),
     ));
     let mut extra = String::new();
-    if let Some(fact) = remember_request(&job.question) {
-        match service.knowledge.remember(job.user_id, &fact).await {
-            Ok(_) => {
-                tracker.step(Step::new(
-                    "memory",
-                    StepState::Done,
-                    "Saved to your memory",
-                    shorten(&fact, 120),
-                ));
-                extra = format!(
-                    "\n\nThis was just saved to the person's memory: \"{}\". Confirm it in \
-                     one short sentence.",
-                    fact.replace(['<', '>', '"'], " ")
-                );
+    let user_id = match job.owner {
+        Owner::User { user_id, .. } => Some(user_id),
+        Owner::Guest { .. } => None,
+    };
+    if let Some(user_id) = user_id {
+        if let Some(fact) = remember_request(&job.question) {
+            match service.knowledge.remember(user_id, &fact).await {
+                Ok(_) => {
+                    tracker.step(Step::new(
+                        "memory",
+                        StepState::Done,
+                        "Saved to your memory",
+                        shorten(&fact, 120),
+                    ));
+                    extra = format!(
+                        "\n\nThis was just saved to the person's memory: \"{}\". Confirm it in \
+                         one short sentence.",
+                        fact.replace(['<', '>', '"'], " ")
+                    );
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "memory could not be saved");
+                    tracker.step(Step::new(
+                        "memory",
+                        StepState::Warning,
+                        "Could not save to your memory",
+                        "It may be full. Remove old items in Settings.",
+                    ));
+                }
             }
-            Err(error) => {
-                tracing::warn!(%error, "memory could not be saved");
-                tracker.step(Step::new(
-                    "memory",
-                    StepState::Warning,
-                    "Could not save to your memory",
-                    "It may be full. Remove old items in Settings.",
-                ));
-            }
+        } else {
+            learn_about_person(service, user_id, &job.question, tracker).await;
         }
-    } else {
-        learn_about_person(service, job, tracker).await;
     }
     if job.evidence_bytes == 0 {
         return Prepared {
@@ -387,14 +404,17 @@ async fn prepare(service: &GenerationService, job: &Job, tracker: &Tracker) -> P
             reuse: None,
         };
     }
-    let mut known = service
-        .knowledge
-        .items(job.user_id)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "saved knowledge could not be read");
-            Vec::new()
-        });
+    let mut known = match user_id {
+        Some(user_id) => service
+            .knowledge
+            .items(user_id)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "saved knowledge could not be read");
+                Vec::new()
+            }),
+        None => Vec::new(),
+    };
     // Questions about the world may have been answered before.
     if job.plan.use_web {
         match service.learning.recall(&job.question, job.plan).await {
@@ -623,11 +643,18 @@ async fn produce(
             }
             continue;
         }
-        let Some((route, name)) = service
-            .catalog
-            .fallback(job.user_id, &tried, Utc::now())
-            .await
-        else {
+        let fallback = match job.owner {
+            Owner::User { user_id, .. } => {
+                service.catalog.fallback(user_id, &tried, Utc::now()).await
+            }
+            Owner::Guest { .. } => {
+                service
+                    .catalog
+                    .fallback_for_plan("free", &tried, Utc::now())
+                    .await
+            }
+        };
+        let Some((route, name)) = fallback else {
             return Outcome::Provider(error.into());
         };
         tracker.step(Step::new(
@@ -647,15 +674,21 @@ async fn produce(
         job.slow = route.slow;
         job.price = route.price;
         // Its private data is saved with the answer: mark whose it is.
-        let marked = sqlx::query!(
-            "UPDATE messages SET model_id = $1 WHERE id = $2",
-            current,
-            job.assistant_message_id
-        )
-        .execute(&service.pool)
-        .await;
-        if let Err(error) = marked {
-            tracing::warn!(%error, "the answering model could not be saved");
+        if let Owner::User {
+            assistant_message_id,
+            ..
+        } = job.owner
+        {
+            let marked = sqlx::query!(
+                "UPDATE messages SET model_id = $1 WHERE id = $2",
+                current,
+                assistant_message_id
+            )
+            .execute(&service.pool)
+            .await;
+            if let Err(error) = marked {
+                tracing::warn!(%error, "the answering model could not be saved");
+            }
         }
     }
 }

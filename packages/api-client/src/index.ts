@@ -41,3 +41,5 @@ export type AdminProviderList = Schemas["AdminProviderList"];
 export type OfferedModel = Schemas["OfferedModel"];
 export type OfferedList = Schemas["OfferedList"];
 export type SavedKey = Schemas["SavedKey"];
+export type GuestStatus = Schemas["GuestStatus"];
+export type GuestTurn = Schemas["GuestTurn"];

@@ -1,11 +1,14 @@
 "use client";
 
-import type { MessageView, ModelInfo } from "@assistant/api-client";
+import type { GuestStatus, MessageView, ModelInfo } from "@assistant/api-client";
+import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowDownIcon,
   CheckIcon,
+  CloseIcon,
   CopyIcon,
+  LockIcon,
   SpeakerIcon,
   StopIcon,
   ThumbDownIcon,
@@ -35,10 +38,15 @@ function onStorage(changed: () => void) {
   return () => window.removeEventListener("storage", changed);
 }
 
-type Props = { conversationId: string | null; initial: MessageView[]; models: ModelInfo[] };
+type Props = {
+  conversationId: string | null;
+  initial: MessageView[];
+  models: ModelInfo[];
+  guest?: GuestStatus | null;
+};
 
-export function ChatView({ conversationId, initial, models }: Props) {
-  const chat = useChat(conversationId, initial);
+export function ChatView({ conversationId, initial, models, guest = null }: Props) {
+  const chat = useChat(conversationId, initial, guest);
   // The chosen model stays chosen in new chats, which load a fresh page.
   const saved = useSyncExternalStore(onStorage, readSavedModel, () => null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -52,7 +60,7 @@ export function ChatView({ conversationId, initial, models }: Props) {
   const [follow, setFollow] = useState(true);
 
   useEffect(() => {
-    if (follow) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    if (follow) scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight });
   }, [chat.messages, follow]);
 
   function send(text: string, spoken = false) {
@@ -61,41 +69,98 @@ export function ChatView({ conversationId, initial, models }: Props) {
   }
 
   // Spoken questions get short, plain answers, so the voice starts sooner.
-  const live = useLive(chat.messages.at(-1), chat.busy, (text) => send(text, true), chat.stop);
+  const live = useLive(chat.messages.at(-1), chat.busy, (text) => send(text, true), chat.stop, chat.isGuest);
 
-  const composer = (
-    <>
-      {chat.problem && (
-        <p role="alert" className="pb-2 text-danger">
-          {chat.problem}
-        </p>
+  useEffect(() => {
+    if (chat.guestLocked && live.phase !== "off") live.stop();
+  }, [chat.guestLocked, live]);
+
+  const modelNotice = models.find((model) => model.id === modelId)?.notice;
+  const guestNotice = chat.isGuest
+    ? chat.guestUsed === 0
+      ? `Try ${chat.guestLimit} messages free — no account needed.`
+      : chat.guestRemaining === 1
+        ? "1 free message left before login is required."
+        : `${chat.guestRemaining} of ${chat.guestLimit} free messages left.`
+    : null;
+
+  const composer =
+    chat.guestLocked && !chat.busy ? (
+      <GuestLimitCard limit={chat.guestLimit} />
+    ) : (
+      <>
+        {chat.problem && (
+          <p role="alert" className="pb-2 text-danger">
+            {chat.problem}
+          </p>
+        )}
+        {live.problem && (
+          <p role="alert" className="pb-2 text-sm text-danger">
+            {live.problem}
+          </p>
+        )}
+        {live.phase === "off" ? (
+          <Composer
+            models={models}
+            modelId={modelId}
+            onModel={chooseModel}
+            ready={Boolean(modelId)}
+            notice={modelNotice ?? guestNotice}
+            busy={chat.busy}
+            useInternet={useInternet}
+            onInternet={setUseInternet}
+            onSend={send}
+            onStop={chat.stop}
+            onLive={live.start}
+          />
+        ) : (
+          <LivePanel live={live} />
+        )}
+      </>
+    );
+
+  const top = (
+    <TopBar>
+      {chat.isGuest && (
+        <div className="flex flex-1 items-center justify-end gap-2">
+          <span
+            className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+              chat.guestLocked
+                ? "border-danger/40 text-danger"
+                : "border-border text-muted"
+            }`}
+          >
+            {chat.guestLocked ? (
+              "Free limit reached"
+            ) : (
+              <>
+                <span className="max-sm:hidden">
+                  {chat.guestRemaining} of {chat.guestLimit} free messages left
+                </span>
+                <span className="sm:hidden">
+                  {chat.guestRemaining}/{chat.guestLimit} free
+                </span>
+              </>
+            )}
+          </span>
+          <Link
+            href="/login"
+            className="rounded-full border border-border bg-surface px-3.5 py-1.5 text-sm font-medium hover:bg-hover"
+          >
+            Log in
+          </Link>
+          <Link
+            href="/register"
+            className="rounded-full bg-accent px-3.5 py-1.5 text-sm font-medium text-on-accent hover:opacity-90"
+          >
+            Sign up
+          </Link>
+        </div>
       )}
-      {live.problem && (
-        <p role="alert" className="pb-2 text-sm text-danger">
-          {live.problem}
-        </p>
-      )}
-      {live.phase === "off" ? (
-        <Composer
-          models={models}
-          modelId={modelId}
-          onModel={chooseModel}
-          ready={Boolean(modelId)}
-          notice={models.find((model) => model.id === modelId)?.notice}
-          busy={chat.busy}
-          useInternet={useInternet}
-          onInternet={setUseInternet}
-          onSend={send}
-          onStop={chat.stop}
-          onLive={live.start}
-        />
-      ) : (
-        <LivePanel live={live} />
-      )}
-    </>
+    </TopBar>
   );
 
-  const top = <TopBar />;
+  const modal = chat.showGate && <GuestLimitModal limit={chat.guestLimit} onClose={chat.closeGate} />;
 
   if (chat.messages.length === 0) {
     return (
@@ -104,22 +169,25 @@ export function ChatView({ conversationId, initial, models }: Props) {
         <div className="mx-auto flex w-full max-w-[768px] flex-1 flex-col px-3 pb-3 sm:px-4 lg:justify-center lg:gap-8 lg:pb-[12vh]">
           <div className="flex flex-1 flex-col items-center justify-center gap-6 lg:flex-none">
             <h1 className="text-center text-2xl font-medium sm:text-[28px] sm:leading-9">How can I help today?</h1>
-            <div className="flex flex-wrap justify-center gap-2">
-              {EXAMPLES.map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  disabled={!modelId}
-                  onClick={() => send(example)}
-                  className="rounded-full border border-border px-4 py-2 text-sm text-muted hover:bg-hover disabled:opacity-45"
-                >
-                  {example}
-                </button>
-              ))}
-            </div>
+            {!chat.guestLocked && (
+              <div className="flex flex-wrap justify-center gap-2">
+                {EXAMPLES.map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    disabled={!modelId}
+                    onClick={() => send(example)}
+                    className="rounded-full border border-border px-4 py-2 text-sm text-muted hover:bg-hover disabled:opacity-45"
+                  >
+                    {example}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div>{composer}</div>
         </div>
+        {modal}
       </div>
     );
   }
@@ -136,7 +204,7 @@ export function ChatView({ conversationId, initial, models }: Props) {
       >
         <div className="mx-auto flex max-w-[768px] flex-col gap-6 px-4 py-4 sm:gap-8 sm:px-6">
           {chat.messages.map((message) => (
-            <Message key={message.id} message={message} />
+            <Message key={message.id} message={message} guest={chat.isGuest} />
           ))}
         </div>
       </div>
@@ -156,6 +224,113 @@ export function ChatView({ conversationId, initial, models }: Props) {
       <p role="status" className="sr-only">
         {chat.busy ? "Answer started" : "Answer complete"}
       </p>
+      {modal}
+    </div>
+  );
+}
+
+function GuestLimitCard({ limit }: { limit: number }) {
+  return (
+    <div
+      role="region"
+      aria-label="Login required"
+      className="flex flex-col items-center gap-3 rounded-[24px] border border-border bg-surface px-5 py-5 text-center shadow-[0_2px_12px_rgba(0,0,0,0.06)] sm:flex-row sm:justify-between sm:text-left"
+    >
+      <div className="flex flex-col items-center gap-3 sm:flex-row">
+        <span
+          aria-hidden="true"
+          className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent/12 text-accent"
+        >
+          <LockIcon className="size-5" />
+        </span>
+        <div>
+          <p className="font-medium text-text">You&apos;ve used your {limit} free messages</p>
+          <p className="text-sm text-muted">
+            Log in or create a free account to continue chatting and save your history.
+          </p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Link
+          href="/login"
+          className="rounded-full border border-border bg-bg px-4 py-2 text-sm font-medium hover:bg-hover"
+        >
+          Log in
+        </Link>
+        <Link
+          href="/register"
+          className="rounded-full bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:opacity-90"
+        >
+          Sign up free
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function GuestLimitModal({ limit, onClose }: { limit: number; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="guest-limit-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="relative w-full max-w-sm rounded-3xl border border-border bg-surface p-6 text-center shadow-2xl">
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          className="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-text"
+        >
+          <CloseIcon className="size-4" />
+        </button>
+        <div
+          aria-hidden="true"
+          className="mx-auto flex size-12 items-center justify-center rounded-full bg-accent/12 text-accent"
+        >
+          <LockIcon className="size-6" />
+        </div>
+        <h2 id="guest-limit-title" className="mt-4 text-xl font-semibold text-text">
+          Sign in to keep chatting
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-muted">
+          You&apos;ve reached the {limit}-message guest limit. Log in or create a free account to continue without
+          interruption.
+        </p>
+        <div className="mt-6 flex flex-col gap-2.5">
+          <Link
+            href="/register"
+            className="flex w-full items-center justify-center rounded-full bg-accent px-4 py-2.5 text-sm font-medium text-on-accent hover:opacity-90"
+          >
+            Create free account
+          </Link>
+          <Link
+            href="/login"
+            className="flex w-full items-center justify-center rounded-full border border-border bg-bg px-4 py-2.5 text-sm font-medium hover:bg-hover"
+          >
+            Log in
+          </Link>
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-1 text-xs text-muted hover:text-text"
+          >
+            Continue reading
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -166,7 +341,7 @@ const SAVED_NOTES: Record<string, string> = {
   interrupted: "The answer stopped early.",
 };
 
-function Message({ message }: { message: ChatMessage }) {
+function Message({ message, guest }: { message: ChatMessage; guest: boolean }) {
   if (message.role === "user") {
     return (
       <div className="max-w-[85%] self-end rounded-3xl bg-bubble px-5 py-2.5 break-words whitespace-pre-wrap sm:max-w-[70%]">
@@ -193,7 +368,7 @@ function Message({ message }: { message: ChatMessage }) {
       {message.status !== "running" && message.text && (
         <div className="-ml-2 flex items-center gap-1 pt-1">
           <CopyButton text={message.text} />
-          <ListenButton text={message.text} />
+          <ListenButton text={message.text} guest={guest} />
           {message.saved !== false && <Rating messageId={message.id} initial={message.rating ?? 0} />}
         </div>
       )}
@@ -203,7 +378,7 @@ function Message({ message }: { message: ChatMessage }) {
 
 const action = "inline-flex size-8 items-center justify-center rounded-control text-muted hover:bg-hover hover:text-text";
 
-function ListenButton({ text }: { text: string }) {
+function ListenButton({ text, guest }: { text: string; guest: boolean }) {
   const [speaking, setSpeaking] = useState(false);
   const [problem, setProblem] = useState("");
   const speaker = useRef<Speaker | null>(null);
@@ -217,7 +392,7 @@ function ListenButton({ text }: { text: string }) {
       return;
     }
     setProblem("");
-    speaker.current = new Speaker(() => setSpeaking(false), setProblem);
+    speaker.current = new Speaker(() => setSpeaking(false), setProblem, guest);
     speaker.current.unlock();
     setSpeaking(speaker.current.say(text));
   }

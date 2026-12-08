@@ -1260,3 +1260,124 @@ async fn the_admin_gives_companies_keys_and_picks_their_models(pool: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.to_string().contains("account_id"));
 }
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn guests_get_four_free_messages_then_must_sign_in(pool: PgPool) {
+    let site = Site::new(pool);
+    let fake = site.model("fake").await;
+
+    // Models and guest status work without logging in.
+    let models_req = Request::get("/api/v1/models").body(Body::empty()).unwrap();
+    let models_res = site.app.clone().oneshot(models_req).await.unwrap();
+    assert_eq!(models_res.status(), StatusCode::OK);
+    let models = parse(&read(models_res).await);
+    assert_eq!(models["items"].as_array().unwrap().len(), 1);
+
+    let status_of = |cookie: Option<&str>| {
+        let app = site.app.clone();
+        let cookie = cookie.map(str::to_owned);
+        async move {
+            let mut req = Request::get("/api/v1/guest/status");
+            if let Some(c) = cookie {
+                req = req.header("cookie", c);
+            }
+            let res = app.oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            parse(&read(res).await)
+        }
+    };
+    assert_eq!(status_of(None).await, json!({"used": 0, "limit": 4}));
+
+    let mut guest_cookie = String::new();
+    let mut history = Vec::new();
+    for number in 1..=4 {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/guest/messages")
+            .header("content-type", "application/json")
+            .header("origin", ORIGIN);
+        if !guest_cookie.is_empty() {
+            req = req.header("cookie", &guest_cookie);
+        }
+        let body = json!({
+            "text": format!("Guest question {number}"),
+            "model_id": fake,
+            "history": history,
+        });
+        let res = site
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        if number == 1 {
+            let header = res
+                .headers()
+                .get("set-cookie")
+                .expect("first guest message sets guest cookie")
+                .to_str()
+                .unwrap();
+            guest_cookie = header.split(';').next().unwrap().to_owned();
+            assert!(guest_cookie.starts_with("guest="));
+        }
+        let events = read(res).await;
+        assert_eq!(*names(&events).last().unwrap(), "completed");
+        let answer = text_of(&events);
+        if number == 2 {
+            assert!(answer.contains("Messages I can see: 3"));
+        }
+        history.push(json!({"role": "user", "text": format!("Guest question {number}")}));
+        history.push(json!({"role": "assistant", "text": answer}));
+        assert_eq!(
+            status_of(Some(&guest_cookie)).await,
+            json!({"used": number, "limit": 4})
+        );
+    }
+
+    // The 5th message is blocked and tells the visitor to log in or sign up.
+    let fifth_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/guest/messages")
+        .header("content-type", "application/json")
+        .header("origin", ORIGIN)
+        .header("cookie", &guest_cookie)
+        .body(Body::from(
+            json!({"text": "One more", "model_id": fake}).to_string(),
+        ))
+        .unwrap();
+    let fifth_res = site.app.clone().oneshot(fifth_req).await.unwrap();
+    assert_eq!(fifth_res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        parse(&read(fifth_res).await)["error"]["code"],
+        "guest_limit_reached"
+    );
+
+    // An early provider failure refunds the guest slot.
+    let fail_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/guest/messages")
+        .header("content-type", "application/json")
+        .header("origin", ORIGIN)
+        .body(Body::from(
+            json!({"text": "[fail]", "model_id": fake}).to_string(),
+        ))
+        .unwrap();
+    let fail_res = site.app.clone().oneshot(fail_req).await.unwrap();
+    let fresh_cookie = fail_res
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let fail_events = read(fail_res).await;
+    assert!(fail_events.contains("provider_refused"));
+    assert_eq!(
+        status_of(Some(&fresh_cookie)).await,
+        json!({"used": 0, "limit": 4})
+    );
+}

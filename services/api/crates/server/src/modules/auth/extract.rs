@@ -49,6 +49,21 @@ impl FromRequestParts<AppState> for CurrentUser {
     }
 }
 
+/// Reads the logged-in user when present, or `None` for a guest.
+pub struct OptionalUser(pub Option<CurrentUser>);
+
+impl FromRequestParts<AppState> for OptionalUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        match CurrentUser::from_request_parts(parts, state).await {
+            Ok(user) => Ok(Self(Some(user))),
+            Err(ApiError::Unauthorized) => Ok(Self(None)),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 pub struct Client {
     pub ip: String,
     pub user_agent: Option<String>,
@@ -90,7 +105,7 @@ fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()

@@ -22,6 +22,8 @@ pub enum ApiError {
     BadCsrf,
     #[error("Please confirm your email first.")]
     EmailNotVerified,
+    #[error("You have used your 4 free messages. Log in or create an account to continue.")]
+    GuestLimitReached,
     #[error("This model is not available to you.")]
     ModelNotAvailable,
     #[error("Your message is too long.")]
@@ -67,6 +69,7 @@ impl ApiError {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::BadCsrf => (StatusCode::FORBIDDEN, "bad_csrf"),
             Self::EmailNotVerified => (StatusCode::FORBIDDEN, "email_not_verified"),
+            Self::GuestLimitReached => (StatusCode::FORBIDDEN, "guest_limit_reached"),
             Self::ModelNotAvailable => (StatusCode::UNPROCESSABLE_ENTITY, "model_not_available"),
             Self::MessageTooLong => (StatusCode::UNPROCESSABLE_ENTITY, "message_too_long"),
             Self::Busy => (StatusCode::CONFLICT, "busy"),

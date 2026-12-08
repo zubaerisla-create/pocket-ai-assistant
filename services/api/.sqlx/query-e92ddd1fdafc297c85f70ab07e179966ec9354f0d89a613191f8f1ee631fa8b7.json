@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE guest_sessions\n                         SET message_count = GREATEST(message_count - 1, 0)\n                         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e92ddd1fdafc297c85f70ab07e179966ec9354f0d89a613191f8f1ee631fa8b7"
+}

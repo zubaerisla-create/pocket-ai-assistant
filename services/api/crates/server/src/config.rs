@@ -44,6 +44,7 @@ pub struct WebSettings {
 const DEFAULT_ADMIN: &str = "zubaerislam703@gmail.com";
 
 const SESSION_SECONDS: u32 = 60 * 24 * 60 * 60;
+const GUEST_COOKIE_SECONDS: u32 = 30 * 24 * 60 * 60;
 
 impl WebSettings {
     #[must_use]
@@ -66,21 +67,32 @@ impl WebSettings {
     }
 
     #[must_use]
+    pub fn guest_cookie_name(&self) -> &'static str {
+        if self.is_https() {
+            "__Host-guest"
+        } else {
+            "guest"
+        }
+    }
+
+    #[must_use]
     pub fn session_cookie(&self, token: &str) -> String {
-        self.cookie(token, SESSION_SECONDS)
+        self.named_cookie(self.cookie_name(), token, SESSION_SECONDS)
+    }
+
+    #[must_use]
+    pub fn guest_cookie(&self, token: &str) -> String {
+        self.named_cookie(self.guest_cookie_name(), token, GUEST_COOKIE_SECONDS)
     }
 
     #[must_use]
     pub fn clear_cookie(&self) -> String {
-        self.cookie("", 0)
+        self.named_cookie(self.cookie_name(), "", 0)
     }
 
-    fn cookie(&self, value: &str, max_age: u32) -> String {
+    fn named_cookie(&self, name: &str, value: &str, max_age: u32) -> String {
         let secure = if self.is_https() { "; Secure" } else { "" };
-        format!(
-            "{}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}",
-            self.cookie_name()
-        )
+        format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}")
     }
 }
 

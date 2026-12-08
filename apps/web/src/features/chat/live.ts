@@ -10,6 +10,7 @@ type Events = {
   onProblem: (text: string) => void;
   onHeard: (text: string) => void;
   onStopAnswer: () => void;
+  browserOnly?: boolean;
 };
 
 const QUIET_ROUNDS = 3;
@@ -41,7 +42,7 @@ export class LiveTalk {
   private oldId = "";
 
   constructor(private readonly events: Events) {
-    this.speaker = new Speaker(() => this.spoken(), events.onProblem);
+    this.speaker = new Speaker(() => this.spoken(), events.onProblem, Boolean(events.browserOnly));
   }
 
   /** With `serverHears`, our own server turns speech into text. */
