@@ -19,6 +19,10 @@ fetch data/ai/piper/bn_BD-google-medium.onnx $voices/bn/bn_BD/google/medium/bn_B
 fetch data/ai/piper/bn_BD-google-medium.onnx.json $voices/bn/bn_BD/google/medium/bn_BD-google-medium.onnx.json d33f871f293f8351498884ee61b23eba39daf92e760e997d7532d819258788fb
 fetch data/ai/piper/en_US-lessac-medium.onnx $voices/en/en_US/lessac/medium/en_US-lessac-medium.onnx 5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f
 fetch data/ai/piper/en_US-lessac-medium.onnx.json $voices/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0
+# A natural Bangla voice, trained on Bangladeshi speakers.
+bangla=https://huggingface.co/EMTIAZZ/bangladeshi-bangla-tts-vits/resolve/1b5744da223d5079b81ab813a6e1554d7f27f098
+fetch data/ai/bangla/model.pth $bangla/pytorch_model.pth 40f879355474f8ff9c6a8fbc86b00e7053d3f761308fe6bf4d3ea3bc53d07259
+fetch data/ai/bangla/config.json $bangla/config.json 096a77e521c0817b093587f73397410adb8976393e21ca8181ae181e9daaaa46
 chmod -R a+rX data/ai
 
 compose=(docker compose -f compose.yaml)

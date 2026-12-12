@@ -45,15 +45,16 @@ services:
     mem_limit: 1536m
     restart: unless-stopped
 
+  # Reads aloud: a natural Bangla voice (VITS, about 1 GB) and Piper for English.
   piper:
     image: pocket-piper
     build: { context: infrastructure/ai, dockerfile: piper.Dockerfile }
-    volumes: ["./data/ai/piper:/voices:ro"]
+    volumes: ["./data/ai/piper:/voices:ro", "./data/ai/bangla:/bangla:ro"]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 768m
+    mem_limit: 2g
     restart: unless-stopped
 
 volumes:
