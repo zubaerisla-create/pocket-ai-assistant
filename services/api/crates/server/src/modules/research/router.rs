@@ -45,9 +45,24 @@ impl Plan {
             Language::Bangla => "Answer in Bangla, in Bangla letters.",
             Language::Banglish => {
                 "The person writes Bangla in English letters. Answer the same way, in Bangla \
-                 written with English letters."
+                 written with English letters. Read their words as Bangla: kobe means when, \
+                 koto means how much, kothay means where, ki means what, keno means why."
             }
             Language::English => "Answer in English.",
+        }
+    }
+
+    /// For an answer read aloud: a Bangla voice needs Bangla letters, so
+    /// Banglish is answered in Bangla letters too.
+    #[must_use]
+    pub fn spoken_language_rule(self) -> &'static str {
+        match self.language {
+            Language::Banglish => {
+                "The person speaks Bangla. Answer in Bangla, in Bangla letters, because a Bangla \
+                 voice reads your answer aloud. Read their words as Bangla: kobe means when, \
+                 koto means how much, kothay means where, ki means what, keno means why."
+            }
+            _ => self.language_rule(),
         }
     }
 
@@ -81,6 +96,11 @@ const BANGLISH: &[&str] = &[
     "ekhon", "dam", "daam", "khobor", "bhai", "valo", "er", "porer", "khela", "khelbe", "agami",
     "kalke", "ajker", "kar", "sathe", "shathe", "kothai", "koyta", "kon", "jitse", "harse", "naki",
     "kintu", "onek", "bhalo", "chai", "jante",
+];
+
+/// Bangla question words that are not English words.
+const BANGLISH_QUESTIONS: &[&str] = &[
+    "kobe", "koto", "kothay", "kothai", "kivabe", "kemne", "keno", "koyta", "kemon", "ki",
 ];
 
 /// Questions about the assistant itself.
@@ -1054,7 +1074,9 @@ pub fn detect_language(text: &str) -> Language {
         .filter(|word| !word.is_empty())
         .collect();
     let banglish = words.iter().filter(|word| BANGLISH.contains(word)).count();
-    if banglish >= 2 || (banglish == 1 && words.len() <= 3) {
+    // "bangladesh vs india match kobe?": one Bangla question word is enough.
+    let asks = words.iter().any(|word| BANGLISH_QUESTIONS.contains(word));
+    if banglish >= 2 || (banglish == 1 && (words.len() <= 3 || asks)) {
         Language::Banglish
     } else {
         Language::English
@@ -1118,6 +1140,15 @@ mod tests {
         assert_eq!(
             detect_language("Python e list sort kivabe korbo"),
             Language::Banglish
+        );
+        // One Bangla question word: "kobe" means "when", not the city.
+        assert_eq!(
+            detect_language("bangladesh vs india next match kobe?"),
+            Language::Banglish
+        );
+        assert_eq!(
+            detect_language("Who is the best player in the world?"),
+            Language::English
         );
     }
 

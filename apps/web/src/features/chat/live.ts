@@ -1,3 +1,4 @@
+import { BargeIn } from "./barge";
 import { canRecord, ServerRecognition } from "./recorder";
 import { Speaker } from "./speaker";
 import { MIC_ERRORS, recognitionClass, type Recognition } from "./voice";
@@ -15,7 +16,7 @@ type Events = {
 
 const QUIET_ROUNDS = 3;
 /** After the last word heard, how long a pause ends the turn. The browser itself waits longer. */
-const END_OF_TURN_MS = 1000;
+const END_OF_TURN_MS = 800;
 
 /** How far the text can be spoken now: whole sentences, and no open code block. */
 export function speakableEnd(text: string, from: number, done: boolean): number {
@@ -26,7 +27,10 @@ export function speakableEnd(text: string, from: number, done: boolean): number 
   return Math.max(end, from);
 }
 
-/** A spoken conversation: listen, send, speak the answer, listen again. */
+/**
+ * A spoken conversation: listen, send, speak the answer, listen again. The
+ * person can cut in at any time just by talking.
+ */
 export class LiveTalk {
   private phase: Phase = "off";
   private language = "en-US";
@@ -40,9 +44,13 @@ export class LiveTalk {
   private busy = false;
   private lastId = "";
   private oldId = "";
+  /** Heard while the last answer was still being stopped: sent once it has. */
+  private held = "";
+  private readonly barge: BargeIn;
 
   constructor(private readonly events: Events) {
     this.speaker = new Speaker(() => this.spoken(), events.onProblem, Boolean(events.browserOnly));
+    this.barge = new BargeIn(() => this.interrupt());
   }
 
   /** With `serverHears`, our own server turns speech into text. */
@@ -55,6 +63,7 @@ export class LiveTalk {
       return;
     }
     this.speaker.unlock();
+    void this.barge.open();
     this.quietRounds = 0;
     this.listen();
   }
@@ -64,25 +73,32 @@ export class LiveTalk {
     this.recognition = null;
     old?.abort();
     this.speaker.close();
+    this.barge.close();
+    this.held = "";
     this.setPhase("off");
     if (problem) this.events.onProblem(problem);
   }
 
-  /** Cuts the answer, then listens again. */
+  /** Cuts the answer and listens at once, so nothing the person says is lost. */
   interrupt() {
     if (this.phase !== "thinking" && this.phase !== "speaking") return;
     this.muted = true;
     this.speaker.cancel();
-    if (this.busy) {
-      this.setPhase("thinking");
-      this.events.onStopAnswer();
-    } else this.listen();
+    if (this.busy) this.events.onStopAnswer();
+    this.listen();
   }
 
   /** Call whenever the newest message or the busy state changes. */
   update(answer: Answer | undefined, busy: boolean) {
     this.busy = busy;
     this.lastId = answer?.id ?? "";
+    if (this.held) {
+      if (busy) return;
+      const text = this.held;
+      this.held = "";
+      this.send(text);
+      return;
+    }
     if (this.phase !== "thinking" && this.phase !== "speaking") return;
     if (busy) this.sawBusy = true;
     if (!this.sawBusy) return;
@@ -153,6 +169,13 @@ export class LiveTalk {
   }
 
   private send(text: string) {
+    if (this.busy) {
+      // The cut answer has not stopped yet: a new message would be refused.
+      this.held = `${this.held} ${text}`.trim();
+      this.muted = true;
+      this.setPhase("thinking");
+      return;
+    }
     this.quietRounds = 0;
     this.spokenTo = 0;
     this.muted = false;
@@ -164,6 +187,8 @@ export class LiveTalk {
 
   private setPhase(phase: Phase) {
     this.phase = phase;
+    // Not while a held message waits: it is sent the moment the cut answer stops.
+    this.barge.arm((phase === "thinking" || phase === "speaking") && !this.held);
     this.events.onPhase(phase);
   }
 }

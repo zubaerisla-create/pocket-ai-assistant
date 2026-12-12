@@ -6,6 +6,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("does not read marks, links or code aloud", () => {
   expect(speakable("## Hi **you** [site](https://a.co)\n```js\nx\n```\nhttps://b.co end")).toBe("Hi you site end");
+  expect(speakable("Rate is 124.75 Taka [2][3]. ঢাকায় ২৭°C【4】। Array [1, 2] end")).toBe(
+    "Rate is 124.75 Taka . ঢাকায় ২৭°C। Array end",
+  );
 });
 
 it("says when there is no Bangla voice", () => {

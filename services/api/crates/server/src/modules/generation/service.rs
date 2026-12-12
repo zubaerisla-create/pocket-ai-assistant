@@ -38,10 +38,26 @@ const MAX_INPUT_TOKENS: usize = 32_000;
 const MAX_OUTPUT_TOKENS: i32 = 4096;
 /// Live talk: a short spoken reply, with room for a model that thinks first.
 const SPOKEN_OUTPUT_TOKENS: i32 = 1024;
+/// How a written answer reads: like a good chat assistant, not a search result.
+const WRITING_RULES: &str = "\n\nHow to write a good answer:\n\
+     - Put the direct answer first, in the first sentence. Do not open with praise such as \
+     \"Great question\" and do not repeat the question.\n\
+     - Then give the details that matter. Match the length to the question: a quick question \
+     gets a few sentences; an explanation, a how-to or a comparison gets a full answer.\n\
+     - Format with Markdown so it is easy to scan: short paragraphs; numbered steps for \
+     things to do in order; bullets for options or points; a table to compare things; \
+     **bold** for the key facts; headings only in long answers; code in fenced blocks that \
+     name the language.\n\
+     - Sound warm and natural, like a knowledgeable friend. Use simple words and explain \
+     terms the person may not know.\n\
+     - Where it helps, end with one short offer of a useful next step. Do not end every \
+     answer with a question.\n\
+     - Be honest: if you are not sure, say so. Never make up facts, numbers, dates or sources.";
 const SPOKEN_RULES: &str = "\n\nThis is a live voice conversation: your answer is read aloud \
      at once. Talk like a friendly person on a call. Answer in one to three short \
      sentences, the most useful part first. No Markdown, lists, tables, links, code or \
-     emoji. If the person wants more, they will ask.";
+     emoji. If the person wants more, they will ask. For this answer these rules replace the \
+     writing rules above.";
 const MAX_RUNNING_PER_USER: i64 = 2;
 const LEASE_SECONDS: f64 = 60.0;
 const KEEP_EVENTS: Duration = Duration::from_secs(60);
@@ -228,8 +244,7 @@ impl GenerationService {
             knowledge,
             learning,
             system_prompt: format!(
-                "{} Answer in the language the person uses. Be clear, short and honest. Use \
-                 Markdown when it helps. Never make up facts, numbers, dates or sources.",
+                "{} Answer in the language the person uses.{WRITING_RULES}",
                 identity.rules()
             )
             .into(),
@@ -254,7 +269,11 @@ impl GenerationService {
             "{}\n\nThe time now is {}. {}",
             self.system_prompt,
             now.format("%A, %-d %B %Y, %H:%M UTC"),
-            plan.language_rule()
+            if send.spoken {
+                plan.spoken_language_rule()
+            } else {
+                plan.language_rule()
+            }
         );
         if send.spoken {
             system.push_str(SPOKEN_RULES);
@@ -430,7 +449,11 @@ impl GenerationService {
             "{}\n\nThe time now is {}. {}",
             self.system_prompt,
             now.format("%A, %-d %B %Y, %H:%M UTC"),
-            plan.language_rule()
+            if send.spoken {
+                plan.spoken_language_rule()
+            } else {
+                plan.language_rule()
+            }
         );
         if send.spoken {
             system.push_str(SPOKEN_RULES);

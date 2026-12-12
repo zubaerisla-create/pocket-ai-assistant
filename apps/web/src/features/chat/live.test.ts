@@ -97,6 +97,26 @@ it("can be interrupted, and stays silent until the answer has stopped", async ()
   expect(phase).toBe("listening");
 });
 
+it("stops talking and listens when the person starts speaking", async () => {
+  hear("hello");
+  answer("One. Two. Three", true);
+  await settle();
+  expect(phase).toBe("speaking");
+  const barge = (talk as unknown as { barge: { hear: (level: number) => void } }).barge;
+  for (let i = 0; i < 10; i += 1) barge.hear(0.3);
+  expect(onStopAnswer).toHaveBeenCalled();
+  expect(phase).toBe("listening");
+  // What they say is held until the cut answer has stopped, then sent.
+  hear("wait, what about tomorrow?");
+  expect(onHeard).toHaveBeenCalledTimes(1);
+  answer("One. Two. Three", false);
+  expect(onHeard).toHaveBeenLastCalledWith("wait, what about tomorrow?");
+  expect(phase).toBe("thinking");
+  talk.update({ id: "b", text: "Tomorrow is sunny. ", failed: false }, true);
+  await settle();
+  expect(said.at(-1)?.text).toBe("Tomorrow is sunny.");
+});
+
 it("ends when an answer fails or a message is refused", () => {
   hear("hello");
   answer("", true);

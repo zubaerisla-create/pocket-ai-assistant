@@ -57,6 +57,10 @@ pub async fn speak(
     let key = user.id.to_string();
     state.limiter.check(Rule::SPEECH, &key)?;
     state.limiter.check(Rule::SPEECH_DAY, &key)?;
+    // Banglish read by a Bangla voice, in Bangla letters, sounds like a Bangla speaker.
+    let text = super::bangla::letters(&state.catalog, user.id, &text)
+        .await
+        .unwrap_or(text);
     let audio = provider.speak(&text).await.map_err(|error| {
         tracing::warn!(%error, "speech failed");
         match error {

@@ -12,7 +12,6 @@ use std::{fmt::Write, sync::Arc, time::Duration};
 
 use ai::EmbeddingProvider;
 use chrono::NaiveDate;
-use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -31,6 +30,11 @@ const REFUSE_READERS: &[&str] = &["cricinfo.com", "espncricinfo.com", "sports.nd
 /// Slow sites hold up the answer; their search summary is used instead. Big
 /// pages such as Wikipedia's lists need about this long.
 const PAGE_TIME: Duration = Duration::from_secs(6);
+/// Once this many pages are read, the slower ones get only `LATE_PAGE_TIME`
+/// more: their search summary is used instead, so one slow site cannot hold
+/// up every answer.
+const PAGES_ENOUGH: usize = 3;
+const LATE_PAGE_TIME: Duration = Duration::from_millis(800);
 /// Stories given to the AI for a news question, newest first.
 const NEWS_STORIES: usize = 10;
 /// Stories added to other questions about now, such as prices, ranked like pages.
@@ -481,12 +485,7 @@ impl Research {
             )
             .with_items(to_read.iter().map(|hit| site(&hit.url)).collect()),
         );
-        let pages = join_all(to_read.iter().map(|hit| async {
-            tokio::time::timeout(PAGE_TIME, self.reader.read(&hit.url))
-                .await
-                .unwrap_or(Err("too slow"))
-        }))
-        .await;
+        let pages = Self::read_pages(&self.reader, &to_read).await;
         let read_ok = pages.iter().filter(|page| page.is_ok()).count();
         let mut read_items = Vec::new();
         let before = passages.len();
@@ -675,6 +674,31 @@ impl Research {
             ),
         );
         found
+    }
+
+    /// Reads the pages at once, in their order. Each gets `PAGE_TIME`, but once
+    /// `PAGES_ENOUGH` have text the rest get only `LATE_PAGE_TIME` more.
+    async fn read_pages(reader: &Reader, hits: &[&Hit]) -> Vec<Result<page::Page, &'static str>> {
+        use futures_util::stream::{FuturesUnordered, StreamExt};
+        let mut pending: FuturesUnordered<_> = hits
+            .iter()
+            .enumerate()
+            .map(|(at, hit)| async move { (at, reader.read(&hit.url).await) })
+            .collect();
+        let mut pages: Vec<Result<page::Page, &'static str>> =
+            hits.iter().map(|_| Err("too slow")).collect();
+        let mut deadline = tokio::time::Instant::now() + PAGE_TIME;
+        let mut with_text = 0;
+        while let Ok(Some((at, page))) = tokio::time::timeout_at(deadline, pending.next()).await {
+            if page.as_ref().is_ok_and(|page| !page.text.is_empty()) {
+                with_text += 1;
+                if with_text == PAGES_ENOUGH {
+                    deadline = deadline.min(tokio::time::Instant::now() + LATE_PAGE_TIME);
+                }
+            }
+            pages[at] = page;
+        }
+        pages
     }
 
     /// The question's vector and one per passage, or None without an embedding model.

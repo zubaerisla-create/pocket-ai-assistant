@@ -75,6 +75,8 @@ export function speakable(markdown: string): string {
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, " ")
+    // Source numbers such as [2], [1][3] or 【4】 are for reading, not for hearing.
+    .replace(/[[【]\s*[\d০-৯,\s†:L-]+[\]】]/g, "")
     .replace(/[*_`#>|~]/g, "")
     .replace(/\s+/g, " ")
     .trim();
